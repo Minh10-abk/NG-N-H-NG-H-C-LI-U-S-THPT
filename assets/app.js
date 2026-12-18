@@ -199,15 +199,22 @@ function renderSetup() {
 }
 
 function renderLogin(tab = 'gv') {
-  authFrame(`<h1>Đăng nhập</h1><div class="tabs"><button data-tab="gv" class="${tab === 'gv' ? 'on' : ''}">Giáo viên</button><button data-tab="hs" class="${tab === 'hs' ? 'on' : ''}">Học sinh</button></div>
+  authFrame(`<div class="login-card"><div class="login-ico">${ic(tab === 'gv' ? 'key' : 'cap')}</div>
+    <h1>Đăng nhập</h1><p class="muted" style="margin:-8px 0 0">${tab === 'gv' ? 'Dành cho giáo viên và quản trị viên' : 'Dành cho học sinh: nhập mã thầy cô đã phát'}</p>
+    <div class="tabs"><button type="button" data-tab="gv" class="${tab === 'gv' ? 'on' : ''}">${ic('users')} Giáo viên</button><button type="button" data-tab="hs" class="${tab === 'hs' ? 'on' : ''}">${ic('cap')} Học sinh</button></div>
     ${tab === 'gv' ? `<form id="f" style="display:grid;gap:14px">
-      <label class="field">Tên đăng nhập<input class="input" name="username" required autocomplete="username"></label>
-      <label class="field">Mã PIN<input class="input" name="pin" type="password" inputmode="numeric" required autocomplete="current-password"></label>
-      <button class="btn lg">Đăng nhập</button></form>`
+      <label class="field">Tên đăng nhập<div class="with-icon">${ic('users')}<input class="input" name="username" required autocomplete="username" placeholder="VD: phuong"></div></label>
+      <label class="field">Mã PIN<div class="with-icon">${ic('key')}<input class="input" name="pin" type="password" inputmode="numeric" required autocomplete="current-password" placeholder="4–8 chữ số">
+        <button type="button" class="eye" id="show-pin" title="Hiện / ẩn PIN">${ic('eye')}</button></div></label>
+      <button class="btn lg">Đăng nhập</button>
+      <p class="muted small" style="margin:0;text-align:center">Quên PIN? Nhờ quản trị viên đặt lại trong mục Tài khoản.</p></form>`
     : `<form id="f" style="display:grid;gap:14px">
-      <label class="field">Mã học sinh (thầy cô cung cấp)<input class="input" name="code" required autocomplete="off" style="text-transform:uppercase;letter-spacing:3px;font-weight:700;font-size:20px" maxlength="12"></label>
-      <button class="btn lg">Vào học</button></form>`}`);
+      <label class="field">Mã học sinh<input class="input code-input" name="code" required autocomplete="off" maxlength="12" placeholder="VD: 7WQYA6"></label>
+      <button class="btn lg">Vào học</button>
+      <p class="muted small" style="margin:0;text-align:center">Mỗi em có một mã riêng gồm 6 ký tự, không phân biệt chữ hoa, chữ thường.</p></form>`}</div>`);
   $$('[data-tab]').forEach((b) => b.addEventListener('click', () => renderLogin(b.dataset.tab)));
+  $('#show-pin')?.addEventListener('click', () => { const i = $('input[name=pin]'); i.type = i.type === 'password' ? 'text' : 'password'; });
+  $('#f input').focus();
   $('#f').addEventListener('submit', guard(async (e) => {
     e.preventDefault();
     await api(tab === 'gv' ? 'login' : 'student_login', formObj(new FormData(e.target)));

@@ -165,7 +165,7 @@ table.tbl { width: 100%; border-collapse: collapse; }
 .auth-box { width: 100%; max-width: 420px; display: grid; gap: 16px; }
 .auth-box h1 { font-size: 28px; }
 .tabs { display: grid; grid-template-columns: 1fr 1fr; background: #e6eef0; border-radius: 12px; padding: 4px; }
-.tabs button { border: 0; background: transparent; padding: 10px; border-radius: 9px; font-weight: 600; cursor: pointer; color: var(--muted); }
+.tabs button { display: flex; align-items: center; justify-content: center; gap: 8px; border: 0; background: transparent; padding: 10px; border-radius: 9px; font-weight: 600; cursor: pointer; color: var(--muted); }
 .tabs button.on { background: #fff; color: var(--navy); box-shadow: var(--shadow); }
 .check { display: flex; gap: 10px; align-items: flex-start; font-weight: 400; }
 .check input { width: 18px; height: 18px; margin-top: 3px; accent-color: var(--teal); }
@@ -221,3 +221,11 @@ table.tbl { width: 100%; border-collapse: collapse; }
   .form-row, .two { grid-template-columns: 1fr; }
   .grid-4 { grid-template-columns: 1fr; }
 }
+
+.login-card { background: #fff; border-radius: 20px; box-shadow: 0 10px 40px rgba(16,40,60,.08); border: 1px solid #e6eef0; padding: 32px; display: grid; gap: 16px; }
+.login-ico { width: 56px; height: 56px; border-radius: 16px; background: var(--mint-bg); color: var(--teal); display: grid; place-items: center; }
+.login-ico .icon { width: 30px; height: 30px; }
+.with-icon .eye { position: absolute; right: 8px; top: 7px; border: 0; background: none; padding: 6px; cursor: pointer; color: var(--muted); }
+.with-icon .eye .icon { position: static; color: inherit; }
+.code-input { text-transform: uppercase; letter-spacing: 6px; font-weight: 700; font-size: 24px !important; text-align: center; height: 60px !important; }
+.code-input::placeholder { letter-spacing: 2px; font-weight: 400; font-size: 16px; text-transform: none; }
