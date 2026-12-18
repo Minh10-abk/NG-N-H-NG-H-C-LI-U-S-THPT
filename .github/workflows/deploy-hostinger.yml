@@ -1,0 +1,44 @@
+# Tự động đưa code lên Hostinger mỗi khi push vào nhánh main.
+# Cần tạo 3 secret trong GitHub: Settings > Secrets and variables > Actions
+#   FTP_SERVER   (VD: ftp.tenmien.com hoặc IP trong hPanel > Files > FTP Accounts)
+#   FTP_USERNAME (VD: u123456789 hoặc u123456789.tenmien.com)
+#   FTP_PASSWORD
+# Nếu chưa tạo secret, workflow sẽ bỏ qua bước deploy (không báo lỗi).
+name: Deploy lên Hostinger
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Kiểm tra cú pháp PHP
+        run: for f in api/*.php; do php -l "$f"; done
+
+      - name: Kiểm tra đã có secret FTP chưa
+        id: check
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+        run: echo "ok=$([ -n "$FTP_SERVER" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Upload qua FTP
+        if: steps.check.outputs.ok == 'true'
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          server-dir: public_html/
+          exclude: |
+            **/.git*
+            **/.git*/**
+            .github/**
+            data/*.sqlite*
+            api/config.php
+            README.md
+            HUONG-DAN-HOSTINGER.md

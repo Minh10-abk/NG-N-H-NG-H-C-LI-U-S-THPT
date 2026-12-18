@@ -1,0 +1,462 @@
+<?php
+/**
+ * API duy nhất của app. Mọi lời gọi: POST /api/ với JSON {"action": "...", ...}
+ */
+declare(strict_types=1);
+require __DIR__ . '/db.php';
+
+date_default_timezone_set('Asia/Ho_Chi_Minh');
+session_set_cookie_params(['httponly' => true, 'samesite' => 'Lax', 'secure' => !empty($_SERVER['HTTPS'])]);
+session_name('hoclieu');
+session_start();
+header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store');
+
+const LEVELS = ['nen-tang', 'cung-co', 'van-dung', 'mo-rong'];
+const TYPES = ['bai-giang', 'ke-hoach', 'video', 'phieu-hoc-tap', 'de-kiem-tra', 'tu-lieu'];
+
+function out($data, int $code = 200): never {
+    http_response_code($code);
+    echo json_encode($data, JSON_UNESCAPED_UNICODE);
+    exit;
+}
+function fail(string $msg, int $code = 400): never { out(['error' => $msg], $code); }
+
+function q(string $sql, array $args = []): PDOStatement {
+    $st = db()->prepare($sql);
+    $st->execute($args);
+    return $st;
+}
+function rows(string $sql, array $args = []): array { return q($sql, $args)->fetchAll(); }
+function row(string $sql, array $args = []): ?array { $r = q($sql, $args)->fetch(); return $r ?: null; }
+function val(string $sql, array $args = []) { return q($sql, $args)->fetchColumn(); }
+
+function str_in(array $in, string $key, int $max = 255, bool $required = true): string {
+    $v = trim((string)($in[$key] ?? ''));
+    if ($required && $v === '') fail("Thiếu thông tin: $key");
+    return mb_substr($v, 0, $max);
+}
+function int_in(array $in, string $key): int {
+    if (!isset($in[$key]) || !is_numeric($in[$key])) fail("Thiếu thông tin: $key");
+    return (int)$in[$key];
+}
+function level_in(array $in, bool $allowAuto = false): string {
+    $l = (string)($in['level'] ?? '');
+    if (in_array($l, LEVELS, true) || ($allowAuto && $l === 'auto')) return $l;
+    fail('Mức độ không hợp lệ');
+}
+
+function level_from_pct(float $pct): string {
+    if ($pct < 50) return 'nen-tang';
+    if ($pct < 70) return 'cung-co';
+    if ($pct < 90) return 'van-dung';
+    return 'mo-rong';
+}
+
+/** Mức năng lực của học sinh theo chủ đề: lấy bài làm gần nhất của chủ đề đó, nếu chưa có thì dùng mức mặc định. */
+function student_topic_level(array $student, int $topicId): string {
+    $s = row('SELECT s.score, s.total FROM submissions s JOIN assignments a ON a.id = s.assignment_id
+              WHERE s.student_id = ? AND a.topic_id = ? AND s.total > 0 ORDER BY s.completed_at DESC, s.id DESC LIMIT 1', [$student['id'], $topicId]);
+    return $s ? level_from_pct(100 * $s['score'] / $s['total']) : $student['level'];
+}
+
+function me(): ?array {
+    if (empty($_SESSION['uid'])) return null;
+    return row('SELECT id, name, username, role FROM users WHERE id = ?', [$_SESSION['uid']]);
+}
+function require_teacher(): array {
+    $u = me();
+    if (!$u) fail('Bạn cần đăng nhập', 401);
+    return $u;
+}
+function require_admin(): array {
+    $u = require_teacher();
+    if ($u['role'] !== 'admin') fail('Chỉ quản trị viên được làm việc này', 403);
+    return $u;
+}
+function own_class(array $u, int $classId): array {
+    $c = row('SELECT * FROM classes WHERE id = ?', [$classId]);
+    if (!$c) fail('Không tìm thấy lớp', 404);
+    if ($u['role'] !== 'admin' && (int)$c['teacher_id'] !== (int)$u['id']) fail('Lớp này không thuộc quyền của bạn', 403);
+    return $c;
+}
+
+/** Học sinh đang dùng app: học sinh đăng nhập bằng mã, hoặc giáo viên đang "thử vai" một học sinh. */
+function current_student(array $in): array {
+    if (!empty($in['as_student'])) {
+        $u = require_teacher();
+        $s = row('SELECT * FROM students WHERE id = ?', [(int)$in['as_student']]);
+        if (!$s) fail('Không tìm thấy học sinh', 404);
+        own_class($u, (int)$s['class_id']);
+        $s['preview'] = true;
+        return $s;
+    }
+    if (empty($_SESSION['sid'])) fail('Bạn cần đăng nhập', 401);
+    $s = row('SELECT * FROM students WHERE id = ?', [$_SESSION['sid']]);
+    if (!$s) { unset($_SESSION['sid']); fail('Bạn cần đăng nhập', 401); }
+    $s['preview'] = false;
+    return $s;
+}
+
+function assignment_level(array $a, array $student): string {
+    // Đã làm bài này rồi thì giữ đúng mức lúc làm, để xem lại / làm lại không bị đổi đề
+    $done = val('SELECT level FROM submissions WHERE assignment_id = ? AND student_id = ? AND level IS NOT NULL ORDER BY id DESC LIMIT 1', [$a['id'], $student['id']]);
+    if ($done) return $done;
+    return $a['level'] === 'auto' ? student_topic_level($student, (int)$a['topic_id']) : $a['level'];
+}
+
+/** Học liệu và câu hỏi của chủ đề theo mức; nếu mức đó chưa có thì lấy toàn bộ chủ đề. */
+function content_for(int $topicId, string $level): array {
+    $m = rows('SELECT id, type, title, url, content, level FROM materials WHERE topic_id = ? AND level = ? ORDER BY id', [$topicId, $level]);
+    if (!$m) $m = rows('SELECT id, type, title, url, content, level FROM materials WHERE topic_id = ? ORDER BY id', [$topicId]);
+    $qs = rows('SELECT id, text, options, answer, explanation, level FROM questions WHERE topic_id = ? AND level = ? ORDER BY id', [$topicId, $level]);
+    if (!$qs) $qs = rows('SELECT id, text, options, answer, explanation, level FROM questions WHERE topic_id = ? ORDER BY id', [$topicId]);
+    return [$m, $qs];
+}
+
+// ---------------------------------------------------------------------------
+
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') fail('Dùng POST', 405);
+if (stripos($_SERVER['CONTENT_TYPE'] ?? '', 'application/json') === false) fail('Content-Type phải là application/json', 415);
+$in = json_decode(file_get_contents('php://input') ?: '{}', true);
+if (!is_array($in)) fail('Dữ liệu không hợp lệ');
+$action = (string)($in['action'] ?? '');
+
+try {
+    switch ($action) {
+
+    // ---------------- Phiên đăng nhập ----------------
+    case 'state':
+        $needSetup = (int)val('SELECT COUNT(*) FROM users') === 0;
+        $student = null;
+        if (!empty($_SESSION['sid'])) $student = row('SELECT s.id, s.name, s.code, c.name AS class_name FROM students s JOIN classes c ON c.id = s.class_id WHERE s.id = ?', [$_SESSION['sid']]);
+        out(['setup' => $needSetup, 'user' => me(), 'student' => $student, 'hasSample' => (int)val('SELECT COUNT(*) FROM subjects WHERE is_sample = 1') + (int)val('SELECT COUNT(*) FROM classes WHERE is_sample = 1') > 0]);
+
+    case 'setup':
+        if ((int)val('SELECT COUNT(*) FROM users') > 0) fail('App đã được thiết lập');
+        $name = str_in($in, 'name', 100);
+        $username = strtolower(str_in($in, 'username', 60));
+        $pin = (string)($in['pin'] ?? '');
+        if (!preg_match('/^\d{4,8}$/', $pin)) fail('PIN gồm 4–8 chữ số');
+        $uid = insert(db(), 'users', ['name' => $name, 'username' => $username, 'pin_hash' => password_hash($pin, PASSWORD_DEFAULT), 'role' => 'admin', 'created_at' => now()]);
+        if (!empty($in['sample'])) seed_sample(db(), $uid);
+        session_regenerate_id(true);
+        $_SESSION = ['uid' => $uid];
+        out(['ok' => true]);
+
+    case 'login':
+        $u = row('SELECT * FROM users WHERE username = ?', [strtolower(trim((string)($in['username'] ?? '')))]);
+        if (!$u || !password_verify((string)($in['pin'] ?? ''), $u['pin_hash'])) { usleep(800000); fail('Sai tên đăng nhập hoặc PIN', 401); }
+        session_regenerate_id(true);
+        $_SESSION = ['uid' => (int)$u['id']];
+        out(['ok' => true]);
+
+    case 'student_login':
+        $code = strtoupper(preg_replace('/\s+/', '', (string)($in['code'] ?? '')));
+        $s = row('SELECT id FROM students WHERE code = ?', [$code]);
+        if (!$s) { usleep(800000); fail('Mã học sinh không đúng', 401); }
+        session_regenerate_id(true);
+        $_SESSION = ['sid' => (int)$s['id']];
+        out(['ok' => true]);
+
+    case 'logout':
+        $_SESSION = [];
+        session_destroy();
+        out(['ok' => true]);
+
+    case 'change_pin':
+        $u = require_teacher();
+        $full = row('SELECT * FROM users WHERE id = ?', [$u['id']]);
+        if (!password_verify((string)($in['old'] ?? ''), $full['pin_hash'])) fail('PIN hiện tại không đúng');
+        $pin = (string)($in['pin'] ?? '');
+        if (!preg_match('/^\d{4,8}$/', $pin)) fail('PIN mới gồm 4–8 chữ số');
+        q('UPDATE users SET pin_hash = ? WHERE id = ?', [password_hash($pin, PASSWORD_DEFAULT), $u['id']]);
+        out(['ok' => true]);
+
+    // ---------------- Tài khoản giáo viên (quản trị) ----------------
+    case 'users':
+        require_admin();
+        out(rows('SELECT id, name, username, role, created_at FROM users ORDER BY id'));
+
+    case 'user_save':
+        require_admin();
+        $pin = (string)($in['pin'] ?? '');
+        if (!preg_match('/^\d{4,8}$/', $pin)) fail('PIN gồm 4–8 chữ số');
+        $username = strtolower(str_in($in, 'username', 60));
+        if (val('SELECT 1 FROM users WHERE username = ?', [$username])) fail('Tên đăng nhập đã tồn tại');
+        $role = ($in['role'] ?? '') === 'admin' ? 'admin' : 'teacher';
+        insert(db(), 'users', ['name' => str_in($in, 'name', 100), 'username' => $username, 'pin_hash' => password_hash($pin, PASSWORD_DEFAULT), 'role' => $role, 'created_at' => now()]);
+        out(['ok' => true]);
+
+    case 'user_reset_pin':
+        require_admin();
+        $pin = (string)($in['pin'] ?? '');
+        if (!preg_match('/^\d{4,8}$/', $pin)) fail('PIN gồm 4–8 chữ số');
+        q('UPDATE users SET pin_hash = ? WHERE id = ?', [password_hash($pin, PASSWORD_DEFAULT), int_in($in, 'id')]);
+        out(['ok' => true]);
+
+    case 'user_delete':
+        $u = require_admin();
+        $id = int_in($in, 'id');
+        if ($id === (int)$u['id']) fail('Không thể xóa chính mình');
+        q('UPDATE classes SET teacher_id = ? WHERE teacher_id = ?', [$u['id'], $id]);
+        q('DELETE FROM users WHERE id = ?', [$id]);
+        out(['ok' => true]);
+
+    // ---------------- Lớp & học sinh ----------------
+    case 'classes':
+        $u = require_teacher();
+        $sql = 'SELECT c.*, (SELECT COUNT(*) FROM students s WHERE s.class_id = c.id) AS student_count FROM classes c';
+        out($u['role'] === 'admin' ? rows("$sql ORDER BY c.name") : rows("$sql WHERE c.teacher_id = ? ORDER BY c.name", [$u['id']]));
+
+    case 'class_save':
+        $u = require_teacher();
+        $name = str_in($in, 'name', 60);
+        if (!empty($in['id'])) { own_class($u, (int)$in['id']); q('UPDATE classes SET name = ? WHERE id = ?', [$name, (int)$in['id']]); $id = (int)$in['id']; }
+        else $id = insert(db(), 'classes', ['name' => $name, 'teacher_id' => $u['id'], 'created_at' => now()]);
+        out(['id' => $id]);
+
+    case 'class_delete':
+        $u = require_teacher();
+        $c = own_class($u, int_in($in, 'id'));
+        q('DELETE FROM submissions WHERE student_id IN (SELECT id FROM students WHERE class_id = ?)', [$c['id']]);
+        q('DELETE FROM submissions WHERE assignment_id IN (SELECT id FROM assignments WHERE class_id = ?)', [$c['id']]);
+        q('DELETE FROM assignments WHERE class_id = ?', [$c['id']]);
+        q('DELETE FROM students WHERE class_id = ?', [$c['id']]);
+        q('DELETE FROM classes WHERE id = ?', [$c['id']]);
+        out(['ok' => true]);
+
+    case 'students':
+        $u = require_teacher();
+        $c = own_class($u, int_in($in, 'class_id'));
+        $list = rows('SELECT id, name, code, level, is_sample FROM students WHERE class_id = ? ORDER BY name', [$c['id']]);
+        $assignCount = (int)val('SELECT COUNT(*) FROM assignments WHERE class_id = ?', [$c['id']]);
+        foreach ($list as &$s) {
+            $r = row('SELECT COUNT(*) AS n, SUM(score) AS sc, SUM(total) AS tt FROM submissions WHERE student_id = ? AND assignment_id IN (SELECT id FROM assignments WHERE class_id = ?)', [$s['id'], $c['id']]);
+            $s['done'] = (int)$r['n'];
+            $s['assigned'] = $assignCount;
+            $s['avg'] = $r['tt'] ? round(100 * $r['sc'] / $r['tt']) : null;
+        }
+        out($list);
+
+    case 'students_add':
+        $u = require_teacher();
+        $c = own_class($u, int_in($in, 'class_id'));
+        $names = array_filter(array_map('trim', preg_split('/\r?\n/', (string)($in['names'] ?? ''))));
+        if (!$names) fail('Nhập ít nhất một tên học sinh');
+        $level = in_array($in['level'] ?? '', LEVELS, true) ? $in['level'] : 'cung-co';
+        foreach ($names as $n) insert(db(), 'students', ['class_id' => $c['id'], 'name' => mb_substr($n, 0, 100), 'code' => new_student_code(db()), 'level' => $level, 'created_at' => now()]);
+        out(['added' => count($names)]);
+
+    case 'student_update':
+        $u = require_teacher();
+        $s = row('SELECT * FROM students WHERE id = ?', [int_in($in, 'id')]);
+        if (!$s) fail('Không tìm thấy học sinh', 404);
+        own_class($u, (int)$s['class_id']);
+        q('UPDATE students SET name = ?, level = ? WHERE id = ?', [str_in($in, 'name', 100), level_in($in), $s['id']]);
+        out(['ok' => true]);
+
+    case 'student_newcode':
+    case 'student_delete':
+        $u = require_teacher();
+        $s = row('SELECT * FROM students WHERE id = ?', [int_in($in, 'id')]);
+        if (!$s) fail('Không tìm thấy học sinh', 404);
+        own_class($u, (int)$s['class_id']);
+        if ($action === 'student_newcode') { $code = new_student_code(db()); q('UPDATE students SET code = ? WHERE id = ?', [$code, $s['id']]); out(['code' => $code]); }
+        q('DELETE FROM submissions WHERE student_id = ?', [$s['id']]);
+        q('DELETE FROM students WHERE id = ?', [$s['id']]);
+        out(['ok' => true]);
+
+    // ---------------- Môn & chủ đề ----------------
+    case 'catalog':
+        require_teacher();
+        out(['subjects' => rows('SELECT * FROM subjects ORDER BY name'), 'topics' => rows('SELECT t.*, (SELECT COUNT(*) FROM materials m WHERE m.topic_id = t.id) AS material_count, (SELECT COUNT(*) FROM questions x WHERE x.topic_id = t.id) AS question_count FROM topics t ORDER BY t.grade, t.name')]);
+
+    case 'subject_save':
+        require_teacher();
+        $name = str_in($in, 'name', 100);
+        if (!empty($in['id'])) { q('UPDATE subjects SET name = ? WHERE id = ?', [$name, (int)$in['id']]); out(['id' => (int)$in['id']]); }
+        out(['id' => insert(db(), 'subjects', ['name' => $name])]);
+
+    case 'subject_delete':
+        require_teacher();
+        $id = int_in($in, 'id');
+        if (val('SELECT COUNT(*) FROM topics WHERE subject_id = ?', [$id])) fail('Hãy xóa các chủ đề của môn này trước');
+        q('DELETE FROM subjects WHERE id = ?', [$id]);
+        out(['ok' => true]);
+
+    case 'topic_save':
+        require_teacher();
+        $name = str_in($in, 'name', 200);
+        $grade = isset($in['grade']) && $in['grade'] !== '' ? (int)$in['grade'] : null;
+        $subject = int_in($in, 'subject_id');
+        if (!empty($in['id'])) { q('UPDATE topics SET name = ?, grade = ?, subject_id = ? WHERE id = ?', [$name, $grade, $subject, (int)$in['id']]); out(['id' => (int)$in['id']]); }
+        out(['id' => insert(db(), 'topics', ['subject_id' => $subject, 'name' => $name, 'grade' => $grade])]);
+
+    case 'topic_delete':
+        require_teacher();
+        $id = int_in($in, 'id');
+        if (val('SELECT COUNT(*) FROM assignments WHERE topic_id = ?', [$id])) fail('Chủ đề đã được giao bài, hãy xóa bài giao trước');
+        q('DELETE FROM materials WHERE topic_id = ?', [$id]);
+        q('DELETE FROM questions WHERE topic_id = ?', [$id]);
+        q('DELETE FROM topics WHERE id = ?', [$id]);
+        out(['ok' => true]);
+
+    // ---------------- Học liệu ----------------
+    case 'materials':
+        require_teacher();
+        out(rows('SELECT m.*, t.name AS topic_name, t.subject_id, s.name AS subject_name FROM materials m JOIN topics t ON t.id = m.topic_id JOIN subjects s ON s.id = t.subject_id ORDER BY m.id DESC'));
+
+    case 'material_save':
+        $u = require_teacher();
+        $type = in_array($in['type'] ?? '', TYPES, true) ? $in['type'] : 'tu-lieu';
+        $url = str_in($in, 'url', 1000, false);
+        if ($url !== '' && !preg_match('~^https?://~i', $url)) fail('Đường dẫn phải bắt đầu bằng http:// hoặc https://');
+        $data = ['topic_id' => int_in($in, 'topic_id'), 'level' => level_in($in), 'type' => $type, 'title' => str_in($in, 'title'), 'url' => $url, 'content' => str_in($in, 'content', 20000, false)];
+        if (!empty($in['id'])) {
+            q('UPDATE materials SET topic_id = ?, level = ?, type = ?, title = ?, url = ?, content = ? WHERE id = ?', [...array_values($data), (int)$in['id']]);
+            out(['id' => (int)$in['id']]);
+        }
+        out(['id' => insert(db(), 'materials', $data + ['created_by' => $u['id'], 'created_at' => now()])]);
+
+    case 'material_delete':
+        require_teacher();
+        q('DELETE FROM materials WHERE id = ?', [int_in($in, 'id')]);
+        out(['ok' => true]);
+
+    // ---------------- Câu hỏi ----------------
+    case 'questions':
+        require_teacher();
+        $list = rows('SELECT x.*, t.name AS topic_name, t.subject_id, s.name AS subject_name FROM questions x JOIN topics t ON t.id = x.topic_id JOIN subjects s ON s.id = t.subject_id ORDER BY x.id DESC');
+        foreach ($list as &$r) $r['options'] = json_decode($r['options'], true);
+        out($list);
+
+    case 'question_save':
+        $u = require_teacher();
+        $opts = array_values(array_filter(array_map(fn($o) => mb_substr(trim((string)$o), 0, 500), (array)($in['options'] ?? [])), fn($o) => $o !== ''));
+        if (count($opts) < 2) fail('Cần ít nhất 2 phương án');
+        $ans = int_in($in, 'answer');
+        if ($ans < 0 || $ans >= count($opts)) fail('Chọn đáp án đúng');
+        $data = ['topic_id' => int_in($in, 'topic_id'), 'level' => level_in($in), 'text' => str_in($in, 'text', 5000), 'options' => json_encode($opts, JSON_UNESCAPED_UNICODE), 'answer' => $ans, 'explanation' => str_in($in, 'explanation', 5000, false)];
+        if (!empty($in['id'])) {
+            q('UPDATE questions SET topic_id = ?, level = ?, text = ?, options = ?, answer = ?, explanation = ? WHERE id = ?', [...array_values($data), (int)$in['id']]);
+            out(['id' => (int)$in['id']]);
+        }
+        out(['id' => insert(db(), 'questions', $data + ['created_by' => $u['id'], 'created_at' => now()])]);
+
+    case 'question_delete':
+        require_teacher();
+        q('DELETE FROM questions WHERE id = ?', [int_in($in, 'id')]);
+        out(['ok' => true]);
+
+    // ---------------- Giao bài ----------------
+    case 'assignments':
+        $u = require_teacher();
+        $c = own_class($u, int_in($in, 'class_id'));
+        out(rows('SELECT a.*, t.name AS topic_name, s.name AS subject_name, (SELECT COUNT(*) FROM submissions x WHERE x.assignment_id = a.id) AS done_count, (SELECT COUNT(*) FROM students st WHERE st.class_id = a.class_id) AS student_count
+                  FROM assignments a JOIN topics t ON t.id = a.topic_id JOIN subjects s ON s.id = t.subject_id WHERE a.class_id = ? ORDER BY a.id DESC', [$c['id']]));
+
+    case 'assignment_save':
+        $u = require_teacher();
+        $c = own_class($u, int_in($in, 'class_id'));
+        $topic = int_in($in, 'topic_id');
+        if (!val('SELECT 1 FROM topics WHERE id = ?', [$topic])) fail('Chủ đề không tồn tại');
+        $due = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($in['due_date'] ?? '')) ? $in['due_date'] : null;
+        $id = insert(db(), 'assignments', ['class_id' => $c['id'], 'topic_id' => $topic, 'level' => level_in($in, true), 'note' => str_in($in, 'note', 2000, false), 'due_date' => $due, 'created_by' => $u['id'], 'created_at' => now()]);
+        out(['id' => $id]);
+
+    case 'assignment_delete':
+        $u = require_teacher();
+        $a = row('SELECT * FROM assignments WHERE id = ?', [int_in($in, 'id')]);
+        if (!$a) fail('Không tìm thấy bài giao', 404);
+        own_class($u, (int)$a['class_id']);
+        q('DELETE FROM submissions WHERE assignment_id = ?', [$a['id']]);
+        q('DELETE FROM assignments WHERE id = ?', [$a['id']]);
+        out(['ok' => true]);
+
+    // ---------------- Tổng quan & báo cáo ----------------
+    case 'dashboard':
+        $u = require_teacher();
+        $c = own_class($u, int_in($in, 'class_id'));
+        $students = rows('SELECT * FROM students WHERE class_id = ?', [$c['id']]);
+        $assignments = rows('SELECT a.id, a.topic_id FROM assignments a WHERE a.class_id = ?', [$c['id']]);
+        $nS = count($students); $nA = count($assignments);
+        $done = (int)val('SELECT COUNT(*) FROM submissions WHERE assignment_id IN (SELECT id FROM assignments WHERE class_id = ?)', [$c['id']]);
+        $complete = 0;
+        if ($nA) foreach ($students as $s) {
+            if ((int)val('SELECT COUNT(DISTINCT assignment_id) FROM submissions WHERE student_id = ? AND assignment_id IN (SELECT id FROM assignments WHERE class_id = ?)', [$s['id'], $c['id']]) >= $nA) $complete++;
+        }
+        $topicId = !empty($in['topic_id']) ? (int)$in['topic_id'] : (int)($assignments ? end($assignments)['topic_id'] : val('SELECT id FROM topics ORDER BY id LIMIT 1'));
+        $topic = $topicId ? row('SELECT t.id, t.name, s.name AS subject_name, s.id AS subject_id FROM topics t JOIN subjects s ON s.id = t.subject_id WHERE t.id = ?', [$topicId]) : null;
+        $groups = array_fill_keys(LEVELS, 0);
+        foreach ($students as $s) $groups[$topic ? student_topic_level($s, (int)$topic['id']) : $s['level']]++;
+        out([
+            'students' => $nS, 'assignments' => $nA, 'submissions' => $done,
+            'completeStudents' => $complete,
+            'progress' => $nS && $nA ? round(100 * $complete / $nS) : 0,
+            'completionRate' => $nS && $nA ? round(100 * $done / ($nS * $nA)) : 0,
+            'topic' => $topic, 'groups' => $groups,
+        ]);
+
+    case 'report':
+        $u = require_teacher();
+        $c = own_class($u, int_in($in, 'class_id'));
+        $assignments = rows('SELECT a.id, a.level, a.due_date, t.name AS topic_name, s.name AS subject_name FROM assignments a JOIN topics t ON t.id = a.topic_id JOIN subjects s ON s.id = t.subject_id WHERE a.class_id = ? ORDER BY a.id', [$c['id']]);
+        $students = rows('SELECT id, name, code FROM students WHERE class_id = ? ORDER BY name', [$c['id']]);
+        $subs = rows('SELECT x.assignment_id, x.student_id, x.score, x.total, x.level, x.completed_at FROM submissions x JOIN assignments a ON a.id = x.assignment_id WHERE a.class_id = ? ORDER BY x.completed_at', [$c['id']]);
+        $cells = [];
+        foreach ($subs as $x) $cells[$x['student_id'] . '-' . $x['assignment_id']] = $x;
+        out(['class' => $c, 'assignments' => $assignments, 'students' => $students, 'cells' => (object)$cells]);
+
+    case 'clear_sample':
+        require_admin();
+        clear_sample(db());
+        out(['ok' => true]);
+
+    // ---------------- Phía học sinh ----------------
+    case 'my_assignments':
+        $s = current_student($in);
+        $list = rows('SELECT a.*, t.name AS topic_name, sj.name AS subject_name FROM assignments a JOIN topics t ON t.id = a.topic_id JOIN subjects sj ON sj.id = t.subject_id WHERE a.class_id = ? ORDER BY a.id DESC', [$s['class_id']]);
+        foreach ($list as &$a) {
+            $a['my_level'] = assignment_level($a, $s);
+            $a['submission'] = row('SELECT score, total, completed_at FROM submissions WHERE assignment_id = ? AND student_id = ? ORDER BY id DESC LIMIT 1', [$a['id'], $s['id']]);
+        }
+        $cls = row('SELECT name FROM classes WHERE id = ?', [$s['class_id']]);
+        out(['student' => ['id' => $s['id'], 'name' => $s['name'], 'class_name' => $cls['name'], 'preview' => $s['preview']], 'assignments' => $list]);
+
+    case 'assignment_open':
+        $s = current_student($in);
+        $a = row('SELECT a.*, t.name AS topic_name, sj.name AS subject_name FROM assignments a JOIN topics t ON t.id = a.topic_id JOIN subjects sj ON sj.id = t.subject_id WHERE a.id = ? AND a.class_id = ?', [int_in($in, 'id'), $s['class_id']]);
+        if (!$a) fail('Không tìm thấy bài', 404);
+        $level = assignment_level($a, $s);
+        [$materials, $qs] = content_for((int)$a['topic_id'], $level);
+        $qs = array_map(fn($x) => ['id' => $x['id'], 'text' => $x['text'], 'options' => json_decode($x['options'], true)], $qs);
+        out(['assignment' => $a, 'level' => $level, 'materials' => $materials, 'questions' => $qs]);
+
+    case 'submit':
+        $s = current_student($in);
+        $a = row('SELECT * FROM assignments WHERE id = ? AND class_id = ?', [int_in($in, 'id'), $s['class_id']]);
+        if (!$a) fail('Không tìm thấy bài', 404);
+        $level = assignment_level($a, $s);
+        [, $qs] = content_for((int)$a['topic_id'], $level);
+        $answers = (array)($in['answers'] ?? []);
+        $score = 0; $result = [];
+        foreach ($qs as $x) {
+            $chosen = isset($answers[$x['id']]) ? (int)$answers[$x['id']] : -1;
+            $ok = $chosen === (int)$x['answer'];
+            if ($ok) $score++;
+            $result[] = ['id' => $x['id'], 'chosen' => $chosen, 'answer' => (int)$x['answer'], 'correct' => $ok, 'explanation' => $x['explanation']];
+        }
+        $total = count($qs);
+        if (!$s['preview']) {
+            insert(db(), 'submissions', ['assignment_id' => $a['id'], 'student_id' => $s['id'], 'level' => $level, 'score' => $score, 'total' => $total, 'answers' => json_encode($answers), 'completed_at' => now()]);
+        }
+        out(['score' => $score, 'total' => $total, 'result' => $result, 'saved' => !$s['preview']]);
+
+    default:
+        fail('Không rõ yêu cầu: ' . $action, 404);
+    }
+} catch (PDOException $e) {
+    error_log($e->getMessage());
+    fail('Lỗi cơ sở dữ liệu. Vui lòng thử lại.', 500);
+}

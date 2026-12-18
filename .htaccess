@@ -1,0 +1,25 @@
+# Hostinger / Apache
+Options -Indexes
+DirectoryIndex index.html index.php
+
+# Bắt buộc HTTPS (bật SSL miễn phí trong hPanel trước)
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteCond %{HTTPS} !=on
+  RewriteCond %{HTTP:X-Forwarded-Proto} !https
+  RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+  # Chặn truy cập trực tiếp vào thư mục dữ liệu, file cấu hình và mã nguồn git
+  RewriteRule ^(data|\.git|\.github)(/|$) - [F,L]
+  RewriteRule ^api/(db|config|config\.sample)\.php$ - [F,L]
+  RewriteRule ^(README\.md|HUONG-DAN-HOSTINGER\.md)$ - [F,L]
+</IfModule>
+
+<FilesMatch "\.(sqlite|sqlite-wal|sqlite-shm|db)$">
+  Require all denied
+</FilesMatch>
+
+<IfModule mod_headers.c>
+  Header set X-Content-Type-Options "nosniff"
+  Header set X-Frame-Options "SAMEORIGIN"
+  Header set Referrer-Policy "strict-origin-when-cross-origin"
+</IfModule>
