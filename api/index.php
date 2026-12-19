@@ -145,6 +145,11 @@ try {
             $admin = row("SELECT id, username FROM users WHERE role = 'admin' ORDER BY id LIMIT 1");
             if ($admin && str_starts_with($hash, '$2y$') && $applied !== $hash) {
                 q('UPDATE users SET pin_hash = ? WHERE id = ?', [$hash, $admin['id']]);
+                // Đưa tên đăng nhập về "quantri" cho dễ nhớ (nếu chưa ai dùng tên này)
+                if (!val("SELECT 1 FROM users WHERE username = 'quantri' AND id <> ?", [$admin['id']])) {
+                    q("UPDATE users SET username = 'quantri' WHERE id = ?", [$admin['id']]);
+                    $admin['username'] = 'quantri';
+                }
                 q("DELETE FROM meta WHERE k = 'reset_hash'");
                 q("INSERT INTO meta (k, v) VALUES ('reset_hash', ?)", [$hash]);
                 $resetFor = $admin['username'];
