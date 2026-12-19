@@ -274,3 +274,26 @@ table.tbl { width: 100%; border-collapse: collapse; }
 .file-chip .x { margin-left: auto; }
 .file-badge { display: inline-grid; place-items: center; min-width: 34px; height: 34px; padding: 0 6px; border-radius: 7px; color: #fff; font-weight: 800; font-size: 12px; flex: none; }
 .embed.tall { padding-top: 0; height: 70vh; min-height: 420px; background: #f3f6f7; }
+
+/* dạng câu hỏi & nhập đề */
+.qtype-mcq { background: #e6eef7; color: #1e4766; } .qtype-tf { background: #e3f6ef; color: #14806f; } .qtype-short { background: #fdf3d8; color: #8a6100; }
+.t-ok { color: #14806f; } .t-no { color: #c0392b; }
+.import-list { display: grid; gap: 10px; max-height: 52vh; overflow-y: auto; padding-right: 4px; }
+.imp { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: grid; gap: 6px; }
+.imp.warn { border-color: #f2b9b3; background: #fffaf9; }
+.imp-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; cursor: pointer; }
+.imp-head input { width: 18px; height: 18px; accent-color: var(--teal); }
+.imp-ctx, .q-ctx { background: #f3f8f9; border-left: 3px solid var(--mint); padding: 8px 12px; border-radius: 6px; font-size: 14px; white-space: pre-wrap; }
+.q-ctx { font-size: 15px; }
+.imp-text { white-space: pre-wrap; }
+.imp-opts { margin: 0; padding-left: 26px; }
+.imp-opts li.ok { color: #14806f; font-weight: 700; text-decoration: underline; }
+.err-box { background: #fdeceb; border-color: #f2b9b3; border-left-color: #d0453a; margin: 0; }
+.tf-grid { display: grid; gap: 6px; }
+.tf-row { display: grid; grid-template-columns: 1fr auto auto auto; gap: 8px; align-items: center; padding: 6px 10px; border-radius: 8px; border: 1px solid transparent; }
+.tf-row.right { background: #e3f6ef; border-color: #9fdcc6; } .tf-row.wrong { background: #fdeceb; border-color: #f2b9b3; }
+.tf-btn { display: inline-flex !important; gap: 6px; padding: 6px 10px !important; border: 1px solid var(--line) !important; border-radius: 8px; }
+.tf-key { font-weight: 700; font-size: 13px; color: var(--navy); }
+.short-ans.right { border-color: #2bb39a; background: #e3f6ef; } .short-ans.wrong { border-color: #d0453a; background: #fdeceb; }
+@media (max-width: 860px) { .tf-row { grid-template-columns: 1fr auto auto; } .tf-key { grid-column: 1 / -1; } }
+.q input.short-ans { width: 100%; max-width: 360px; height: 46px; accent-color: auto; }

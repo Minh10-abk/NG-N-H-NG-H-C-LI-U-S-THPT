@@ -74,6 +74,15 @@ function migrate(PDO $pdo, string $driver): void {
         }
         $pdo->exec("DELETE FROM meta WHERE k = 'version'");
         $pdo->exec("INSERT INTO meta (k, v) VALUES ('version', '2')");
+        $version = 2;
+    }
+    if ($version < 3) {
+        // Phiên bản 3: câu hỏi Đúng/Sai, Trả lời ngắn, đoạn thông tin dùng chung
+        $pdo->exec("ALTER TABLE questions ADD COLUMN qtype VARCHAR(10) NOT NULL DEFAULT 'mcq'");
+        $pdo->exec('ALTER TABLE questions ADD COLUMN context TEXT');
+        $pdo->exec('ALTER TABLE questions ADD COLUMN answer_data TEXT');
+        $pdo->exec("DELETE FROM meta WHERE k = 'version'");
+        $pdo->exec("INSERT INTO meta (k, v) VALUES ('version', '3')");
     }
 }
 

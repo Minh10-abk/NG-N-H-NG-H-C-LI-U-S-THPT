@@ -13,7 +13,7 @@ và tự xếp nhóm năng lực.
 | Giao bài | Chọn môn, chủ đề, mức độ (hoặc tự động theo năng lực từng em), hạn nộp, lời nhắn |
 | Báo cáo | Bảng điểm học sinh × bài giao, tải file CSV mở bằng Excel |
 | Học liệu | Tải file lên (Word, PDF, PowerPoint, Excel, ảnh, video, tối đa 50 MB), học sinh xem trước và tải về. Bài giảng, kế hoạch bài dạy, video, phiếu học tập, đề kiểm tra, tư liệu. Link YouTube / Google Drive hiện xem trực tiếp |
-| Câu hỏi | Ngân hàng câu trắc nghiệm theo chủ đề và mức độ, có giải thích |
+| Câu hỏi | 3 dạng: nhiều phương án, đúng/sai, trả lời ngắn. **Nhập đề từ Word**: gạch chân đáp án đúng theo file mẫu `assets/mau-de-trac-nghiem.docx`, app tự đọc câu hỏi và đáp án. Chấm đúng/sai theo thang thi tốt nghiệp (1 ý 0,1; 2 ý 0,25; 3 ý 0,5; 4 ý 1 điểm) |
 | Thử vai học sinh | Xem và làm thử bài đúng như một học sinh cụ thể (không lưu kết quả) |
 | Tài khoản | Đổi PIN, quản trị viên thêm / xóa giáo viên, đặt lại PIN |
 
@@ -45,6 +45,7 @@ api/config.sample.php   Mẫu cấu hình MySQL (không bắt buộc)
 data/                   Nơi lưu file SQLite (bị chặn truy cập từ web)
 uploads/                File học liệu giáo viên tải lên (không chạy được mã PHP)
 api/upload.php          Nhận file tải lên
+api/docx_import.php     Đọc đề trắc nghiệm từ file Word
 .github/workflows/      Tự động deploy lên Hostinger qua FTP
 ```
 

@@ -565,6 +565,8 @@ async function pageMaterials(el) {
         <label class="dropzone" id="dz"><input type="file" id="file-input" accept="${UPLOAD_ACCEPT}" hidden>
           ${ic('upload')}<span id="dz-text">Bấm để chọn file hoặc kéo thả file vào đây</span></label>
         <div id="file-info"></div></div>
+      <label class="check hidden" id="quiz-opt"><input type="checkbox" name="as_quiz" checked> Đây là đề trắc nghiệm: đọc câu hỏi và đáp án gạch chân để thêm vào ngân hàng câu hỏi
+        (<a href="assets/mau-de-trac-nghiem.docx" download>tải file mẫu</a>)</label>
       <label class="field">Hoặc liên kết (Google Drive, YouTube, Canva…)<input class="input" name="url" type="url" value="${esc(m.url)}" placeholder="https://"></label>
       <label class="field">Nội dung / hướng dẫn cho học sinh<textarea class="input" name="content" rows="4">${esc(m.content)}</textarea></label>`,
     { wide: true, okText: 'Lưu học liệu', onOk: async (fd) => {
@@ -577,6 +579,7 @@ async function pageMaterials(el) {
       if (!file && !d.url && !d.content.trim()) throw new Error('Hãy tải file lên, dán liên kết hoặc nhập nội dung');
       await api('material_save', { id: m.id, ...d, file_path: file?.file_path || '', file_name: file?.file_name || '' });
       state.catalog = null; pageMaterials(el);
+      if (picked && d.as_quiz && /\.docx$/i.test(picked.name)) importQuizModal(cat, { file_path: file.file_path, topic_id: d.topic_id, level: d.level });
     } });
     const info = $('#file-info', bg), input = $('#file-input', bg), dz = $('#dz', bg);
     const showInfo = () => {
@@ -589,6 +592,9 @@ async function pageMaterials(el) {
       const f = input.files[0];
       if (f && f.size > 50 * 1048576) { toast('File tối đa 50 MB', true); input.value = ''; }
       else if (f && !$('input[name=title]', bg).value) $('input[name=title]', bg).value = f.name.replace(/\.[^.]+$/, '');
+      const isDocx = !!(input.files[0] && /\.docx$/i.test(input.files[0].name));
+      $('#quiz-opt', bg).classList.toggle('hidden', !isDocx);
+      if (isDocx) $('select[name=type]', bg).value = 'de-kiem-tra';
       showInfo();
     });
     dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('over'); });
@@ -639,43 +645,133 @@ async function topicsModal(after) {
 }
 
 // ---------------------------------------------------------------- Câu hỏi
+const QTYPES = { mcq: 'Nhiều phương án', tf: 'Đúng / Sai', short: 'Trả lời ngắn' };
+const qtypePill = (t) => `<span class="pill qtype-${t || 'mcq'}">${QTYPES[t || 'mcq']}</span>`;
+function answerSummary(q) {
+  const t = q.qtype || 'mcq';
+  if (t === 'tf') return (q.options || []).map((_, i) => `${'abcd'[i] || i + 1}) ${(q.answer_data || [])[i] ? '<b class="t-ok">Đ</b>' : '<b class="t-no">S</b>'}`).join(' &nbsp;');
+  if (t === 'short') return esc((q.answer_data || []).join('; ')) || '<span class="t-no">Chưa có</span>';
+  return q.answer >= 0 && q.options?.[q.answer] != null ? `${'ABCDEF'[q.answer]}. ${esc(q.options[q.answer])}` : '<span class="t-no">Chưa chọn</span>';
+}
+
 async function pageQuestions(el) {
   const [items, cat] = await Promise.all([api('questions'), loadCatalog()]);
-  el.innerHTML = `<div class="card"><div class="toolbar">${filterBar(cat)}<span class="spacer"></span>
-      <button class="btn ghost sm" data-a="topics">${ic('target')} Môn & chủ đề</button><button class="btn sm" data-a="add">${ic('plus')} Thêm câu hỏi</button></div>
-    <div class="table-wrap"><table class="tbl"><thead><tr><th>Câu hỏi</th><th>Đáp án đúng</th><th>Chủ đề</th><th>Mức độ</th><th></th></tr></thead><tbody id="rows"></tbody></table></div></div>`;
+  el.innerHTML = `<div class="card"><div class="toolbar">${filterBar(cat)}
+      <select class="input" data-f2="qtype"><option value="">Mọi dạng câu</option>${Object.entries(QTYPES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
+      <span class="spacer"></span>
+      <button class="btn ghost sm" data-a="topics">${ic('target')} Môn & chủ đề</button>
+      <button class="btn ghost sm" data-a="import">${ic('upload')} Nhập đề từ Word</button>
+      <button class="btn sm" data-a="add">${ic('plus')} Thêm câu hỏi</button></div>
+    <div class="table-wrap"><table class="tbl"><thead><tr><th>Câu hỏi</th><th>Dạng</th><th>Đáp án đúng</th><th>Chủ đề</th><th>Mức độ</th><th></th></tr></thead><tbody id="rows"></tbody></table></div></div>`;
   const draw = () => {
-    const list = applyFilter(el, items, (q) => q.text + ' ' + q.topic_name);
-    $('#rows', el).innerHTML = list.map((q) => `<tr><td style="max-width:420px">${esc(q.text)}${q.is_sample == 1 ? '<span class="tag-sample">Mẫu</span>' : ''}</td>
-      <td>${'ABCDEF'[q.answer]}. ${esc(q.options[q.answer])}</td><td>${esc(q.subject_name)} · ${esc(q.topic_name)}</td><td>${levelPill(q.level)}</td>
+    const qt = $('[data-f2=qtype]', el).value;
+    const list = applyFilter(el, items, (q) => q.text + ' ' + q.topic_name).filter((q) => !qt || (q.qtype || 'mcq') === qt);
+    $('#rows', el).innerHTML = list.map((q) => `<tr><td style="max-width:420px">${esc(q.text.length > 220 ? q.text.slice(0, 220) + '…' : q.text)}${q.is_sample == 1 ? '<span class="tag-sample">Mẫu</span>' : ''}</td>
+      <td>${qtypePill(q.qtype)}</td><td style="max-width:260px">${answerSummary(q)}</td><td>${esc(q.subject_name)} · ${esc(q.topic_name)}</td><td>${levelPill(q.level)}</td>
       <td class="actions"><button class="btn ghost sm" data-a="edit" data-id="${q.id}">${ic('edit')}</button><button class="btn danger sm" data-a="del" data-id="${q.id}">${ic('trash')}</button></td></tr>`).join('')
-      || '<tr><td colspan="5" class="empty">Chưa có câu hỏi phù hợp.</td></tr>';
+      || '<tr><td colspan="6" class="empty">Chưa có câu hỏi phù hợp.</td></tr>';
   };
   draw();
-  $$('[data-f]', el).forEach((i) => i.addEventListener('input', draw));
-  const form = (q = { options: ['', '', '', ''], answer: 0 }) => {
-    if (!cat.topics.length) return toast('Hãy tạo môn và chủ đề trước', true);
-    const opts = [...q.options, '', '', '', ''].slice(0, Math.max(4, q.options.length));
-    modal(q.id ? 'Sửa câu hỏi' : 'Thêm câu hỏi trắc nghiệm', `<div class="two"><label class="field">Chủ đề${topicSelect(cat, q.topic_id)}</label>
-      <label class="field">Mức độ<select class="input" name="level">${levelOptions(q.level || 'nhan-biet', { all: true })}</select></label></div>
-      <label class="field">Nội dung câu hỏi<textarea class="input" name="text" rows="3" required>${esc(q.text)}</textarea></label>
-      <div class="field" style="display:grid;gap:8px"><b style="color:var(--navy)">Phương án (chọn đáp án đúng)</b>${opts.map((o, i) =>
-        `<div class="opt-row"><input type="radio" name="answer" value="${i}" ${i == q.answer ? 'checked' : ''}><input class="input" name="opt${i}" value="${esc(o)}" placeholder="Phương án ${'ABCDEF'[i]}"></div>`).join('')}</div>
-      <label class="field">Giải thích (hiện sau khi nộp bài)<textarea class="input" name="explanation" rows="2">${esc(q.explanation)}</textarea></label>`,
-    { wide: true, onOk: async (fd) => {
-      const d = formObj(fd);
-      await api('question_save', { id: q.id, topic_id: d.topic_id, level: d.level, text: d.text, explanation: d.explanation, answer: Number(d.answer), options: opts.map((_, i) => d['opt' + i]) });
-      state.catalog = null; pageQuestions(el);
-    } });
-  };
+  $$('[data-f], [data-f2]', el).forEach((i) => i.addEventListener('input', draw));
   el.onclick = guard(async (e) => {
     const b = e.target.closest('[data-a]'); if (!b) return;
     const q = items.find((x) => x.id == b.dataset.id);
-    if (b.dataset.a === 'add') form();
-    if (b.dataset.a === 'edit') form(q);
+    if (b.dataset.a === 'add') questionForm(cat, {}, () => pageQuestions(el));
+    if (b.dataset.a === 'edit') questionForm(cat, q, () => pageQuestions(el));
+    if (b.dataset.a === 'import') importQuizModal(cat, {}, () => pageQuestions(el));
     if (b.dataset.a === 'del' && await confirmBox('Xóa câu hỏi này?')) { await api('question_delete', { id: q.id }); pageQuestions(el); }
     if (b.dataset.a === 'topics') topicsModal(() => pageQuestions(el));
   });
+}
+
+function questionForm(cat, q, after) {
+  if (!cat.topics.length) return toast('Hãy tạo môn và chủ đề trước', true);
+  let type = q.qtype || 'mcq';
+  const bg = modal(q.id ? 'Sửa câu hỏi' : 'Thêm câu hỏi', `<div class="two"><label class="field">Chủ đề${topicSelect(cat, q.topic_id)}</label>
+      <label class="field">Mức độ<select class="input" name="level">${levelOptions(q.level || 'nhan-biet', { all: true })}</select></label></div>
+    <label class="field">Dạng câu hỏi<select class="input" name="qtype">${Object.entries(QTYPES).map(([k, v]) => `<option value="${k}" ${k === type ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+    <label class="field">Đoạn thông tin dùng chung (không bắt buộc)<textarea class="input" name="context" rows="2" placeholder="VD: đoạn tình huống dùng cho nhiều câu">${esc(q.context)}</textarea></label>
+    <label class="field">Nội dung câu hỏi<textarea class="input" name="text" rows="3" required>${esc(q.text)}</textarea></label>
+    <div id="ans-area"></div>
+    <label class="field">Giải thích (hiện sau khi nộp bài)<textarea class="input" name="explanation" rows="2">${esc(q.explanation)}</textarea></label>`,
+  { wide: true, onOk: async (fd) => {
+    const d = formObj(fd);
+    const payload = { id: q.id, topic_id: d.topic_id, level: d.level, qtype: type, text: d.text, context: d.context, explanation: d.explanation };
+    if (type === 'mcq') { payload.options = [0, 1, 2, 3].map((i) => d['opt' + i] || ''); payload.answer = d.answer == null ? -1 : Number(d.answer); }
+    if (type === 'tf') { payload.options = [0, 1, 2, 3].map((i) => d['opt' + i] || ''); payload.answer_data = [0, 1, 2, 3].map((i) => d['tf' + i] === '1'); }
+    if (type === 'short') payload.answer_data = String(d.accepted || '').split(/\n|;/).map((x) => x.trim()).filter(Boolean);
+    await api('question_save', payload);
+    state.catalog = null; after?.();
+  } });
+  const area = $('#ans-area', bg);
+  const drawAns = () => {
+    const opts = type === (q.qtype || 'mcq') ? [...(q.options || []), '', '', '', ''].slice(0, 4) : ['', '', '', ''];
+    if (type === 'mcq') area.innerHTML = `<div class="field" style="display:grid;gap:8px"><b style="color:var(--navy)">Phương án (chọn đáp án đúng)</b>${opts.map((o, i) =>
+      `<div class="opt-row"><input type="radio" name="answer" value="${i}" ${type === (q.qtype || 'mcq') && i == q.answer ? 'checked' : ''}><input class="input" name="opt${i}" value="${esc(o)}" placeholder="Phương án ${'ABCD'[i]}"></div>`).join('')}</div>`;
+    if (type === 'tf') area.innerHTML = `<div class="field" style="display:grid;gap:8px"><b style="color:var(--navy)">Các ý a), b), c), d) và đáp án</b>${opts.map((o, i) =>
+      `<div class="opt-row" style="grid-template-columns:28px 1fr 120px"><b>${'abcd'[i]})</b><input class="input" name="opt${i}" value="${esc(o)}" placeholder="Nội dung ý ${'abcd'[i]}">
+      <select class="input" name="tf${i}"><option value="1" ${q.qtype === 'tf' && (q.answer_data || [])[i] ? 'selected' : ''}>Đúng</option><option value="0" ${q.qtype === 'tf' && !(q.answer_data || [])[i] ? 'selected' : ''}>Sai</option></select></div>`).join('')}</div>`;
+    if (type === 'short') area.innerHTML = `<label class="field">Đáp án chấp nhận (mỗi dòng một cách viết, VD "0,5" và "1/2")<textarea class="input" name="accepted" rows="3" required>${esc(q.qtype === 'short' ? (q.answer_data || []).join('\n') : '')}</textarea></label>
+      <p class="muted small" style="margin:0">Khi chấm, app bỏ qua khoảng trắng, chữ hoa/thường và coi dấu phẩy, dấu chấm thập phân là như nhau.</p>`;
+  };
+  $('select[name=qtype]', bg).addEventListener('change', (e) => { type = e.target.value; drawAns(); });
+  drawAns();
+}
+
+/* Nhập đề trắc nghiệm từ file Word: tải lên → app đọc câu hỏi và đáp án gạch chân → xem lại → lưu vào ngân hàng câu hỏi */
+function importQuizModal(cat, preset = {}, after) {
+  if (!cat.topics.length) return toast('Hãy tạo môn và chủ đề trước (nút “Môn & chủ đề”)', true);
+  let items = null;
+  const bg = modal('Nhập đề trắc nghiệm từ file Word', `
+    <div class="notice" style="margin:0">Soạn đề theo <b>file mẫu</b>: mỗi câu bắt đầu bằng “Câu 1.”; <b>gạch chân</b> phương án đúng (phần I) và các ý đúng (phần II); phần trả lời ngắn ghi dòng “Đáp án: …”.
+      <a href="assets/mau-de-trac-nghiem.docx" download>${ic('download')} Tải file mẫu (.docx)</a></div>
+    <div class="two"><label class="field">Lưu vào chủ đề${topicSelect(cat, preset.topic_id)}</label>
+      <label class="field">Mức độ cho các câu<select class="input" name="level">${levelOptions(preset.level || 'tat-ca', { all: true })}</select></label></div>
+    <div id="pick" ${preset.file_path ? 'class="hidden"' : ''}><label class="dropzone" id="dz"><input type="file" id="docx-input" accept=".docx" hidden>${ic('upload')}<span id="dz-text">Bấm để chọn file đề (.docx) hoặc kéo thả vào đây</span></label></div>
+    <div id="preview"></div>`,
+  { wide: true, okText: 'Lưu vào ngân hàng câu hỏi', onOk: async (fd) => {
+    if (!items) throw new Error('Hãy chọn file đề trước');
+    const keep = items.filter((_, i) => $(`#keep${i}`, bg)?.checked);
+    if (!keep.length) throw new Error('Chưa chọn câu nào để lưu');
+    const bad = keep.find((it) => (it.qtype === 'mcq' && it.answer < 0) || (it.qtype === 'short' && !(it.answer_data || []).length));
+    if (bad) throw new Error(`Câu ${bad.number} chưa có đáp án. Bỏ chọn câu đó hoặc sửa file rồi tải lại.`);
+    const d = formObj(fd);
+    const r = await api('questions_import', { topic_id: d.topic_id, level: d.level, items: keep });
+    toast(`Đã thêm ${r.added} câu hỏi vào ngân hàng`);
+    state.catalog = null; after?.();
+  } });
+  bg.querySelector('.modal').style.maxWidth = '980px';
+  const prev = $('#preview', bg);
+  const parse = async (filePath) => {
+    prev.innerHTML = '<div class="empty">Đang đọc đề…</div>';
+    try {
+      items = (await api('parse_docx', { file_path: filePath })).items;
+    } catch (e) { prev.innerHTML = `<div class="notice err-box">${esc(e.message)}</div>`; items = null; return; }
+    const counts = { mcq: 0, tf: 0, short: 0 }; items.forEach((it) => counts[it.qtype]++);
+    const warn = items.filter((it) => it.warning).length;
+    prev.innerHTML = `<div class="toolbar" style="margin:0"><b>Tìm thấy ${items.length} câu</b><span class="muted small">${counts.mcq} nhiều phương án · ${counts.tf} đúng/sai · ${counts.short} trả lời ngắn</span>
+      ${warn ? `<span class="pill" style="background:#fdeceb;color:#b3261e">${warn} câu cần kiểm tra</span>` : '<span class="pill" style="background:#e3f6ef;color:#14806f">Đủ đáp án</span>'}</div>
+      <div class="import-list">${items.map((it, i) => `<div class="imp ${it.warning ? 'warn' : ''}"><label class="imp-head"><input type="checkbox" id="keep${i}" ${it.warning && it.qtype !== 'tf' ? '' : 'checked'}>
+        <b>${it.qtype === 'tf' ? 'Phần II' : it.qtype === 'short' ? 'Phần III' : 'Phần I'} · Câu ${it.number}</b> ${qtypePill(it.qtype)}${it.warning ? `<span class="t-no small">⚠ ${esc(it.warning)}</span>` : ''}</label>
+        ${it.context ? `<div class="imp-ctx">${esc(it.context)}</div>` : ''}<div class="imp-text">${esc(it.text)}</div>
+        ${it.qtype === 'mcq' ? `<ol class="imp-opts" type="A">${it.options.map((o, j) => `<li class="${j === it.answer ? 'ok' : ''}">${esc(o)}${j === it.answer ? ' ✓' : ''}</li>`).join('')}</ol>` : ''}
+        ${it.qtype === 'tf' ? `<ol class="imp-opts" type="a">${it.options.map((o, j) => `<li>${esc(o)} <b class="${it.answer_data[j] ? 't-ok' : 't-no'}">${it.answer_data[j] ? 'Đúng' : 'Sai'}</b></li>`).join('')}</ol>` : ''}
+        ${it.qtype === 'short' ? `<div class="small">Đáp án: <b class="t-ok">${esc((it.answer_data || []).join('; ') || '—')}</b></div>` : ''}</div>`).join('')}</div>`;
+  };
+  if (preset.file_path) parse(preset.file_path);
+  const input = $('#docx-input', bg), dz = $('#dz', bg);
+  const go = guard(async (f) => {
+    if (!f) return;
+    if (!/\.docx$/i.test(f.name)) return toast('Hãy chọn file Word dạng .docx (nếu là .doc, mở bằng Word rồi Lưu thành .docx)', true);
+    $('#dz-text', bg).textContent = `Đang tải ${f.name}…`;
+    const up = await uploadFile(f, (p) => { $('#dz-text', bg).textContent = `Đang tải ${f.name}… ${p}%`; });
+    $('#dz-text', bg).textContent = `${f.name} — bấm để chọn file khác`;
+    await parse(up.file_path);
+  });
+  input.addEventListener('change', () => go(input.files[0]));
+  dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('over'); });
+  dz.addEventListener('dragleave', () => dz.classList.remove('over'));
+  dz.addEventListener('drop', (e) => { e.preventDefault(); dz.classList.remove('over'); go(e.dataTransfer.files[0]); });
 }
 
 // ---------------------------------------------------------------- Thử vai học sinh
@@ -778,6 +874,52 @@ async function renderStudentApp(asStudent, parts) {
   } catch (e) { el.innerHTML = `<div class="card empty">${esc(e.message)}</div>`; }
 }
 
+function renderQuestions(qs) {
+  let lastCtx = null, n = 0;
+  return qs.map((q) => {
+    const t = q.qtype || 'mcq';
+    n++;
+    const ctx = q.context && q.context !== lastCtx ? `<div class="q-ctx">${esc(q.context)}</div>` : '';
+    lastCtx = q.context || null;
+    let body = '';
+    if (t === 'mcq') body = q.options.map((o, j) => `<label data-o="${j}"><input type="radio" name="q${q.id}" value="${j}"> <b>${'ABCDEF'[j]}.</b> ${esc(o)}</label>`).join('');
+    if (t === 'tf') body = `<div class="tf-grid">${q.options.map((o, j) => `<div class="tf-row" data-i="${j}"><span><b>${'abcdef'[j]})</b> ${esc(o)}</span>
+      <label class="tf-btn"><input type="radio" name="q${q.id}_${j}" value="1"> Đúng</label><label class="tf-btn"><input type="radio" name="q${q.id}_${j}" value="0"> Sai</label></div>`).join('')}</div>`;
+    if (t === 'short') body = `<input class="input short-ans" name="q${q.id}" placeholder="Nhập câu trả lời" autocomplete="off" style="max-width:320px">`;
+    return `${ctx}<div class="q" data-q="${q.id}" data-t="${t}"><div class="qt">Câu ${n}. <span class="muted small">(${QTYPES[t]})</span><br>${esc(q.text).replace(/\n/g, '<br>')}</div>${body}<div class="exp hidden"></div></div>`;
+  }).join('');
+}
+function collectAnswers(f, qs) {
+  const answers = {};
+  qs.forEach((q) => {
+    const t = q.qtype || 'mcq';
+    if (t === 'mcq') { const v = $(`input[name="q${q.id}"]:checked`, f); if (v) answers[q.id] = Number(v.value); }
+    if (t === 'tf') answers[q.id] = q.options.map((_, j) => { const v = $(`input[name="q${q.id}_${j}"]:checked`, f); return v ? v.value === '1' : null; });
+    if (t === 'short') { const v = $(`input[name="q${q.id}"]`, f).value.trim(); if (v) answers[q.id] = v; }
+  });
+  return answers;
+}
+function showResults(f, r) {
+  r.result.forEach((x) => {
+    const box = $(`[data-q="${x.id}"]`, f);
+    $$('input', box).forEach((i) => (i.disabled = true));
+    if (x.qtype === 'tf') {
+      x.answer.forEach((v, j) => {
+        const row = $(`.tf-row[data-i="${j}"]`, box);
+        row.classList.add(x.chosen[j] === v ? 'right' : 'wrong');
+        row.insertAdjacentHTML('beforeend', `<span class="tf-key">${v ? 'Đúng' : 'Sai'}</span>`);
+      });
+      box.insertAdjacentHTML('beforeend', `<div class="small muted">Điểm câu này: ${String(x.points).replace('.', ',')}/1</div>`);
+    } else if (x.qtype === 'short') {
+      const inp = $('input', box); inp.classList.add(x.correct ? 'right' : 'wrong');
+      if (!x.correct) inp.insertAdjacentHTML('afterend', `<div class="small">Đáp án đúng: <b class="t-ok">${esc(x.answer.join(' hoặc '))}</b></div>`);
+    } else {
+      $(`[data-o="${x.answer}"]`, box)?.classList.add('right');
+      if (!x.correct && x.chosen >= 0) $(`[data-o="${x.chosen}"]`, box)?.classList.add('wrong');
+    }
+    if (x.explanation) { const ex = $('.exp', box); ex.textContent = 'Giải thích: ' + x.explanation; ex.classList.remove('hidden'); }
+  });
+}
 async function studentAssignment(el, id, extra, base) {
   const d = await api('assignment_open', { id, ...extra });
   const a = d.assignment;
@@ -790,26 +932,19 @@ async function studentAssignment(el, id, extra, base) {
         <div class="toolbar" style="margin:0">${m.file_path ? `<a class="btn sm" href="${esc(m.file_path)}" download="${esc(m.file_name)}">${ic('download')} Tải về ${esc(m.file_name)} (${fmtSize(m.file_size)})</a>` : ''}
         ${m.url ? `<a class="btn ghost sm" href="${esc(m.url)}" target="_blank" rel="noopener">${ic('link')} Mở liên kết</a>` : ''}</div></div>`; }).join('') || '<div class="muted">Chủ đề này chưa có học liệu.</div>'}</div></div>
     <form class="card mt" id="quiz"><h2 style="margin-bottom:12px">2. Luyện tập (${d.questions.length} câu)</h2><div style="display:grid;gap:12px">
-      ${d.questions.map((q, i) => `<div class="q" data-q="${q.id}"><div class="qt">Câu ${i + 1}. ${esc(q.text)}</div>${q.options.map((o, j) =>
-        `<label data-o="${j}"><input type="radio" name="q${q.id}" value="${j}"> <b>${'ABCDEF'[j]}.</b> ${esc(o)}</label>`).join('')}<div class="exp hidden"></div></div>`).join('') || '<div class="muted">Chưa có câu hỏi. Đọc xong học liệu, bấm Hoàn thành.</div>'}</div>
+      ${renderQuestions(d.questions) || '<div class="muted">Chưa có câu hỏi. Đọc xong học liệu, bấm Hoàn thành.</div>'}</div>
       <div id="res"></div><div class="mt"><button class="btn lg">${ic('send')} ${d.questions.length ? 'Nộp bài' : 'Hoàn thành'}</button></div></form>`;
   const f = $('#quiz', el);
   f.addEventListener('submit', guard(async (e) => {
     e.preventDefault();
-    const answers = {};
-    d.questions.forEach((q) => { const c = f[`q${q.id}`]; const v = c && [...(c.length ? c : [c])].find((r) => r.checked); if (v) answers[q.id] = Number(v.value); });
-    const missing = d.questions.length - Object.keys(answers).length;
-    if (missing && !(await confirmBox(`Bạn còn ${missing} câu chưa trả lời. Vẫn nộp bài?`, 'Nộp bài'))) return;
+    const answers = collectAnswers(f, d.questions);
+    const missing = d.questions.filter((q) => answers[q.id] == null || (Array.isArray(answers[q.id]) && answers[q.id].some((v) => v == null))).length;
+    if (missing && !(await confirmBox(`Bạn còn ${missing} câu chưa trả lời đủ. Vẫn nộp bài?`, 'Nộp bài'))) return;
     const r = await api('submit', { id, answers, ...extra });
-    r.result.forEach((x) => {
-      const box = $(`[data-q="${x.id}"]`, f);
-      $$('input', box).forEach((i) => (i.disabled = true));
-      $(`[data-o="${x.answer}"]`, box).classList.add('right');
-      if (!x.correct && x.chosen >= 0) $(`[data-o="${x.chosen}"]`, box).classList.add('wrong');
-      if (x.explanation) { const ex = $('.exp', box); ex.textContent = 'Giải thích: ' + x.explanation; ex.classList.remove('hidden'); }
-    });
+    showResults(f, r);
     const pct = r.total ? Math.round((100 * r.score) / r.total) : 100;
-    $('#res', f).innerHTML = `<div class="result-box"><div class="muted">Kết quả</div><div class="big-pct">${pct}%</div><div>Đúng ${r.score}/${r.total} câu${r.saved ? '' : ' · (thử vai, không lưu)'}</div>
+    const pts = String(r.points).replace('.', ',');
+    $('#res', f).innerHTML = `<div class="result-box"><div class="muted">Kết quả</div><div class="big-pct">${pct}%</div><div>Đạt ${pts}/${r.count} điểm${r.saved ? '' : ' · (thử vai, không lưu)'}</div>
       <a class="btn mt" href="${base}/">Về danh sách bài</a></div>`;
     $('button.lg', f).remove();
     $('#res', f).scrollIntoView({ behavior: 'smooth', block: 'center' });

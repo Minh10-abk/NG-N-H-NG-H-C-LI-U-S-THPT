@@ -4,6 +4,7 @@
  */
 declare(strict_types=1);
 require __DIR__ . '/db.php';
+require __DIR__ . '/docx_import.php';
 
 date_default_timezone_set('Asia/Ho_Chi_Minh');
 session_set_cookie_params(['httponly' => true, 'samesite' => 'Lax', 'secure' => !empty($_SERVER['HTTPS'])]);
@@ -45,6 +46,35 @@ function level_in(array $in, bool $allowAuto = false, bool $allowAll = true): st
     $l = (string)($in['level'] ?? '');
     if (in_array($l, LEVELS, true) || ($allowAuto && $l === 'auto') || ($allowAll && $l === 'tat-ca')) return $l;
     fail('Mức độ không hợp lệ');
+}
+
+/** Kiểm tra & chuẩn hoá dữ liệu một câu hỏi (3 dạng: mcq, tf, short) */
+function question_data(array $in): array {
+    $type = in_array($in['qtype'] ?? 'mcq', ['mcq', 'tf', 'short'], true) ? ($in['qtype'] ?? 'mcq') : 'mcq';
+    $text = str_in($in, 'text', 10000);
+    $opts = array_values(array_filter(array_map(fn($o) => mb_substr(trim((string)$o), 0, 2000), (array)($in['options'] ?? [])), fn($o) => $o !== ''));
+    $answer = 0; $answerData = null;
+    if ($type === 'mcq') {
+        if (count($opts) < 2) fail("Câu \"" . mb_substr($text, 0, 40) . "…\": cần ít nhất 2 phương án");
+        $answer = (int)($in['answer'] ?? -1);
+        if ($answer < 0 || $answer >= count($opts)) fail("Câu \"" . mb_substr($text, 0, 40) . "…\": chưa chọn đáp án đúng");
+    } elseif ($type === 'tf') {
+        $raw = array_values((array)($in['options'] ?? []));
+        $flags = array_values((array)($in['answer_data'] ?? []));
+        $opts = []; $key = [];
+        foreach ($raw as $i => $o) { $o = trim((string)$o); if ($o === '') continue; $opts[] = mb_substr($o, 0, 2000); $key[] = !empty($flags[$i]) && $flags[$i] !== 'false'; }
+        if (count($opts) < 2) fail("Câu \"" . mb_substr($text, 0, 40) . "…\": cần ít nhất 2 ý đúng/sai");
+        $answerData = json_encode($key);
+    } else {
+        $acc = array_values(array_filter(array_map(fn($x) => mb_substr(trim((string)$x), 0, 200), (array)($in['answer_data'] ?? [])), fn($x) => $x !== ''));
+        if (!$acc) fail("Câu \"" . mb_substr($text, 0, 40) . "…\": cần ít nhất một đáp án");
+        $opts = [];
+        $answerData = json_encode($acc, JSON_UNESCAPED_UNICODE);
+    }
+    $topic = (int)($in['topic_id'] ?? 0);
+    if (!$topic || !val('SELECT 1 FROM topics WHERE id = ?', [$topic])) fail('Chọn chủ đề');
+    return ['topic_id' => $topic, 'level' => level_in($in), 'qtype' => $type, 'text' => $text, 'context' => str_in($in, 'context', 20000, false),
+            'options' => json_encode($opts, JSON_UNESCAPED_UNICODE), 'answer' => $answer, 'answer_data' => $answerData, 'explanation' => str_in($in, 'explanation', 5000, false)];
 }
 
 function level_from_pct(float $pct): string {
@@ -109,7 +139,7 @@ function assignment_level(array $a, array $student): string {
 /** Học liệu và câu hỏi của chủ đề theo mức; nếu mức đó chưa có thì lấy toàn bộ chủ đề. */
 function content_for(int $topicId, string $level): array {
     $mCols = 'id, type, title, url, content, level, file_path, file_name, file_size';
-    $qCols = 'id, text, options, answer, explanation, level';
+    $qCols = 'id, qtype, text, context, options, answer, answer_data, explanation, level';
     $allM = rows("SELECT $mCols FROM materials WHERE topic_id = ? ORDER BY id", [$topicId]);
     $allQ = rows("SELECT $qCols FROM questions WHERE topic_id = ? ORDER BY id", [$topicId]);
     if ($level === 'tat-ca') return [$allM, $allQ];
@@ -370,21 +400,41 @@ try {
     case 'questions':
         require_teacher();
         $list = rows('SELECT x.*, t.name AS topic_name, t.subject_id, s.name AS subject_name FROM questions x JOIN topics t ON t.id = x.topic_id JOIN subjects s ON s.id = t.subject_id ORDER BY x.id DESC');
-        foreach ($list as &$r) $r['options'] = json_decode($r['options'], true);
+        foreach ($list as &$r) { $r['options'] = json_decode($r['options'], true); $r['answer_data'] = json_decode((string)$r['answer_data'], true); }
         out($list);
 
     case 'question_save':
         $u = require_teacher();
-        $opts = array_values(array_filter(array_map(fn($o) => mb_substr(trim((string)$o), 0, 500), (array)($in['options'] ?? [])), fn($o) => $o !== ''));
-        if (count($opts) < 2) fail('Cần ít nhất 2 phương án');
-        $ans = int_in($in, 'answer');
-        if ($ans < 0 || $ans >= count($opts)) fail('Chọn đáp án đúng');
-        $data = ['topic_id' => int_in($in, 'topic_id'), 'level' => level_in($in), 'text' => str_in($in, 'text', 5000), 'options' => json_encode($opts, JSON_UNESCAPED_UNICODE), 'answer' => $ans, 'explanation' => str_in($in, 'explanation', 5000, false)];
+        $data = question_data($in);
         if (!empty($in['id'])) {
-            q('UPDATE questions SET topic_id = ?, level = ?, text = ?, options = ?, answer = ?, explanation = ? WHERE id = ?', [...array_values($data), (int)$in['id']]);
+            q('UPDATE questions SET topic_id = ?, level = ?, qtype = ?, text = ?, context = ?, options = ?, answer = ?, answer_data = ?, explanation = ? WHERE id = ?', [...array_values($data), (int)$in['id']]);
             out(['id' => (int)$in['id']]);
         }
         out(['id' => insert(db(), 'questions', $data + ['created_by' => $u['id'], 'created_at' => now()])]);
+
+    case 'parse_docx':
+        require_teacher();
+        $file = (string)($in['file_path'] ?? '');
+        if (!preg_match('~^uploads/[a-f0-9]{24}\.docx$~', $file) || !is_file(__DIR__ . '/../' . $file)) fail('Hãy chọn file Word dạng .docx');
+        try { $items = parse_quiz_docx(__DIR__ . '/../' . $file); }
+        catch (RuntimeException $e) { fail($e->getMessage()); }
+        if (!$items) fail('Không tìm thấy câu hỏi nào. Mỗi câu cần bắt đầu bằng "Câu 1.", "Câu 2."… (xem file mẫu).');
+        out(['items' => $items]);
+
+    case 'questions_import':
+        $u = require_teacher();
+        $items = (array)($in['items'] ?? []);
+        if (!$items || count($items) > 500) fail('Không có câu hỏi để nhập');
+        $rows = [];
+        foreach ($items as $i => $it) {
+            if (!is_array($it)) continue;
+            try { $rows[] = question_data($it + ['topic_id' => $in['topic_id'] ?? 0, 'level' => $in['level'] ?? '']); }
+            catch (Throwable $e) { throw $e; }
+        }
+        db()->beginTransaction();
+        foreach ($rows as $r) insert(db(), 'questions', $r + ['created_by' => $u['id'], 'created_at' => now()]);
+        db()->commit();
+        out(['added' => count($rows)]);
 
     case 'question_delete':
         require_teacher();
@@ -472,7 +522,7 @@ try {
         if (!$a) fail('Không tìm thấy bài', 404);
         $level = assignment_level($a, $s);
         [$materials, $qs] = content_for((int)$a['topic_id'], $level);
-        $qs = array_map(fn($x) => ['id' => $x['id'], 'text' => $x['text'], 'options' => json_decode($x['options'], true)], $qs);
+        $qs = array_map(fn($x) => ['id' => $x['id'], 'qtype' => $x['qtype'] ?: 'mcq', 'text' => $x['text'], 'context' => $x['context'], 'options' => json_decode($x['options'], true)], $qs);
         out(['assignment' => $a, 'level' => $level, 'materials' => $materials, 'questions' => $qs]);
 
     case 'submit':
@@ -482,18 +532,19 @@ try {
         $level = assignment_level($a, $s);
         [, $qs] = content_for((int)$a['topic_id'], $level);
         $answers = (array)($in['answers'] ?? []);
-        $score = 0; $result = [];
+        $points = 0.0; $result = [];
         foreach ($qs as $x) {
-            $chosen = isset($answers[$x['id']]) ? (int)$answers[$x['id']] : -1;
-            $ok = $chosen === (int)$x['answer'];
-            if ($ok) $score++;
-            $result[] = ['id' => $x['id'], 'chosen' => $chosen, 'answer' => (int)$x['answer'], 'correct' => $ok, 'explanation' => $x['explanation']];
+            [$pts, $chosen, $key] = score_question($x, $answers[$x['id']] ?? null);
+            $points += $pts;
+            $result[] = ['id' => $x['id'], 'qtype' => $x['qtype'] ?: 'mcq', 'chosen' => $chosen, 'answer' => $key, 'points' => $pts, 'correct' => $pts >= 1, 'explanation' => $x['explanation']];
         }
-        $total = count($qs);
+        // Lưu theo đơn vị 1/100 điểm để chấm được điểm lẻ của câu đúng sai
+        $score = (int)round($points * 100);
+        $total = count($qs) * 100;
         if (!$s['preview']) {
             insert(db(), 'submissions', ['assignment_id' => $a['id'], 'student_id' => $s['id'], 'level' => $level, 'score' => $score, 'total' => $total, 'answers' => json_encode($answers), 'completed_at' => now()]);
         }
-        out(['score' => $score, 'total' => $total, 'result' => $result, 'saved' => !$s['preview']]);
+        out(['score' => $score, 'total' => $total, 'points' => round($points, 2), 'count' => count($qs), 'result' => $result, 'saved' => !$s['preview']]);
 
     default:
         fail('Không rõ yêu cầu: ' . $action, 404);
