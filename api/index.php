@@ -12,7 +12,7 @@ session_start();
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 
-const LEVELS = ['nen-tang', 'cung-co', 'van-dung', 'mo-rong'];
+const LEVELS = ['nhan-biet', 'thong-hieu', 'van-dung'];
 const TYPES = ['bai-giang', 'ke-hoach', 'video', 'phieu-hoc-tap', 'de-kiem-tra', 'tu-lieu'];
 
 function out($data, int $code = 200): never {
@@ -40,17 +40,17 @@ function int_in(array $in, string $key): int {
     if (!isset($in[$key]) || !is_numeric($in[$key])) fail("Thiếu thông tin: $key");
     return (int)$in[$key];
 }
-function level_in(array $in, bool $allowAuto = false): string {
+/** Mức độ: nhan-biet / thong-hieu / van-dung; 'tat-ca' = mọi cấp độ; 'auto' = theo năng lực từng em (chỉ khi giao bài). */
+function level_in(array $in, bool $allowAuto = false, bool $allowAll = true): string {
     $l = (string)($in['level'] ?? '');
-    if (in_array($l, LEVELS, true) || ($allowAuto && $l === 'auto')) return $l;
+    if (in_array($l, LEVELS, true) || ($allowAuto && $l === 'auto') || ($allowAll && $l === 'tat-ca')) return $l;
     fail('Mức độ không hợp lệ');
 }
 
 function level_from_pct(float $pct): string {
-    if ($pct < 50) return 'nen-tang';
-    if ($pct < 70) return 'cung-co';
-    if ($pct < 90) return 'van-dung';
-    return 'mo-rong';
+    if ($pct < 50) return 'nhan-biet';
+    if ($pct < 80) return 'thong-hieu';
+    return 'van-dung';
 }
 
 /** Mức năng lực của học sinh theo chủ đề: lấy bài làm gần nhất của chủ đề đó, nếu chưa có thì dùng mức mặc định. */
@@ -99,6 +99,7 @@ function current_student(array $in): array {
 }
 
 function assignment_level(array $a, array $student): string {
+    if ($a['level'] === 'tat-ca') return 'tat-ca';
     // Đã làm bài này rồi thì giữ đúng mức lúc làm, để xem lại / làm lại không bị đổi đề
     $done = val('SELECT level FROM submissions WHERE assignment_id = ? AND student_id = ? AND level IS NOT NULL ORDER BY id DESC LIMIT 1', [$a['id'], $student['id']]);
     if ($done) return $done;
@@ -107,11 +108,15 @@ function assignment_level(array $a, array $student): string {
 
 /** Học liệu và câu hỏi của chủ đề theo mức; nếu mức đó chưa có thì lấy toàn bộ chủ đề. */
 function content_for(int $topicId, string $level): array {
-    $m = rows('SELECT id, type, title, url, content, level FROM materials WHERE topic_id = ? AND level = ? ORDER BY id', [$topicId, $level]);
-    if (!$m) $m = rows('SELECT id, type, title, url, content, level FROM materials WHERE topic_id = ? ORDER BY id', [$topicId]);
-    $qs = rows('SELECT id, text, options, answer, explanation, level FROM questions WHERE topic_id = ? AND level = ? ORDER BY id', [$topicId, $level]);
-    if (!$qs) $qs = rows('SELECT id, text, options, answer, explanation, level FROM questions WHERE topic_id = ? ORDER BY id', [$topicId]);
-    return [$m, $qs];
+    $mCols = 'id, type, title, url, content, level, file_path, file_name, file_size';
+    $qCols = 'id, text, options, answer, explanation, level';
+    $allM = rows("SELECT $mCols FROM materials WHERE topic_id = ? ORDER BY id", [$topicId]);
+    $allQ = rows("SELECT $qCols FROM questions WHERE topic_id = ? ORDER BY id", [$topicId]);
+    if ($level === 'tat-ca') return [$allM, $allQ];
+    $fit = fn($x) => $x['level'] === $level || $x['level'] === 'tat-ca';
+    $m = array_values(array_filter($allM, $fit));
+    $qs = array_values(array_filter($allQ, $fit));
+    return [$m ?: $allM, $qs ?: $allQ];
 }
 
 // ---------------------------------------------------------------------------
@@ -244,7 +249,7 @@ try {
         $c = own_class($u, int_in($in, 'class_id'));
         $names = array_filter(array_map('trim', preg_split('/\r?\n/', (string)($in['names'] ?? ''))));
         if (!$names) fail('Nhập ít nhất một tên học sinh');
-        $level = in_array($in['level'] ?? '', LEVELS, true) ? $in['level'] : 'cung-co';
+        $level = in_array($in['level'] ?? '', LEVELS, true) ? $in['level'] : 'thong-hieu';
         foreach ($names as $n) insert(db(), 'students', ['class_id' => $c['id'], 'name' => mb_substr($n, 0, 100), 'code' => new_student_code(db()), 'level' => $level, 'created_at' => now()]);
         out(['added' => count($names)]);
 
@@ -253,7 +258,7 @@ try {
         $s = row('SELECT * FROM students WHERE id = ?', [int_in($in, 'id')]);
         if (!$s) fail('Không tìm thấy học sinh', 404);
         own_class($u, (int)$s['class_id']);
-        q('UPDATE students SET name = ?, level = ? WHERE id = ?', [str_in($in, 'name', 100), level_in($in), $s['id']]);
+        q('UPDATE students SET name = ?, level = ? WHERE id = ?', [str_in($in, 'name', 100), level_in($in, false, false), $s['id']]);
         out(['ok' => true]);
 
     case 'student_newcode':
@@ -297,6 +302,7 @@ try {
         require_teacher();
         $id = int_in($in, 'id');
         if (val('SELECT COUNT(*) FROM assignments WHERE topic_id = ?', [$id])) fail('Chủ đề đã được giao bài, hãy xóa bài giao trước');
+        delete_material_files(db(), 'topic_id = ?', [$id]);
         q('DELETE FROM materials WHERE topic_id = ?', [$id]);
         q('DELETE FROM questions WHERE topic_id = ?', [$id]);
         q('DELETE FROM topics WHERE id = ?', [$id]);
@@ -312,15 +318,21 @@ try {
         $type = in_array($in['type'] ?? '', TYPES, true) ? $in['type'] : 'tu-lieu';
         $url = str_in($in, 'url', 1000, false);
         if ($url !== '' && !preg_match('~^https?://~i', $url)) fail('Đường dẫn phải bắt đầu bằng http:// hoặc https://');
-        $data = ['topic_id' => int_in($in, 'topic_id'), 'level' => level_in($in), 'type' => $type, 'title' => str_in($in, 'title'), 'url' => $url, 'content' => str_in($in, 'content', 20000, false)];
+        $file = (string)($in['file_path'] ?? '');
+        if ($file !== '' && (!preg_match('~^uploads/[a-f0-9]{24}\.[a-z0-9]+$~', $file) || !is_file(__DIR__ . '/../' . $file))) fail('File tải lên không hợp lệ, hãy chọn lại file');
+        $data = ['topic_id' => int_in($in, 'topic_id'), 'level' => level_in($in), 'type' => $type, 'title' => str_in($in, 'title'), 'url' => $url, 'content' => str_in($in, 'content', 20000, false),
+                 'file_path' => $file ?: null, 'file_name' => $file ? str_in($in, 'file_name', 255, false) : null, 'file_size' => $file ? (int)filesize(__DIR__ . '/../' . $file) : null];
         if (!empty($in['id'])) {
-            q('UPDATE materials SET topic_id = ?, level = ?, type = ?, title = ?, url = ?, content = ? WHERE id = ?', [...array_values($data), (int)$in['id']]);
-            out(['id' => (int)$in['id']]);
+            $id = (int)$in['id'];
+            delete_material_files(db(), 'id = ? AND (file_path <> ? OR ? = \'\')', [$id, $file, $file]);
+            q('UPDATE materials SET topic_id = ?, level = ?, type = ?, title = ?, url = ?, content = ?, file_path = ?, file_name = ?, file_size = ? WHERE id = ?', [...array_values($data), $id]);
+            out(['id' => $id]);
         }
         out(['id' => insert(db(), 'materials', $data + ['created_by' => $u['id'], 'created_at' => now()])]);
 
     case 'material_delete':
         require_teacher();
+        delete_material_files(db(), 'id = ?', [int_in($in, 'id')]);
         q('DELETE FROM materials WHERE id = ?', [int_in($in, 'id')]);
         out(['ok' => true]);
 

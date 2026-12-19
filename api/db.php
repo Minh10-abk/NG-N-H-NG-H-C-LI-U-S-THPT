@@ -50,7 +50,7 @@ function migrate(PDO $pdo, string $driver): void {
     $tables = [
         "users (id $id, name VARCHAR(100) NOT NULL, username VARCHAR(60) NOT NULL UNIQUE, pin_hash VARCHAR(255) NOT NULL, role VARCHAR(20) NOT NULL DEFAULT 'teacher', created_at VARCHAR(19))",
         "classes (id $id, name VARCHAR(60) NOT NULL, teacher_id INT, is_sample INT NOT NULL DEFAULT 0, created_at VARCHAR(19))",
-        "students (id $id, class_id INT NOT NULL, name VARCHAR(100) NOT NULL, code VARCHAR(12) NOT NULL UNIQUE, level VARCHAR(20) NOT NULL DEFAULT 'cung-co', is_sample INT NOT NULL DEFAULT 0, created_at VARCHAR(19))",
+        "students (id $id, class_id INT NOT NULL, name VARCHAR(100) NOT NULL, code VARCHAR(12) NOT NULL UNIQUE, level VARCHAR(20) NOT NULL DEFAULT 'thong-hieu', is_sample INT NOT NULL DEFAULT 0, created_at VARCHAR(19))",
         "subjects (id $id, name VARCHAR(100) NOT NULL, is_sample INT NOT NULL DEFAULT 0)",
         "topics (id $id, subject_id INT NOT NULL, name VARCHAR(200) NOT NULL, grade INT, is_sample INT NOT NULL DEFAULT 0)",
         "materials (id $id, topic_id INT NOT NULL, level VARCHAR(20) NOT NULL, type VARCHAR(30) NOT NULL, title VARCHAR(255) NOT NULL, url TEXT, content TEXT, is_sample INT NOT NULL DEFAULT 0, created_by INT, created_at VARCHAR(19))",
@@ -60,6 +60,30 @@ function migrate(PDO $pdo, string $driver): void {
     ];
     foreach ($tables as $t) {
         $pdo->exec("CREATE TABLE IF NOT EXISTS $t$tail");
+    }
+    $pdo->exec("CREATE TABLE IF NOT EXISTS meta (k VARCHAR(50) PRIMARY KEY, v TEXT)$tail");
+    $version = (int)($pdo->query("SELECT v FROM meta WHERE k = 'version'")->fetchColumn() ?: 0);
+    if ($version < 2) {
+        // Phiên bản 2: mức độ Nhận biết / Thông hiểu / Vận dụng và tải file lên học liệu
+        $pdo->exec('ALTER TABLE materials ADD COLUMN file_path VARCHAR(255)');
+        $pdo->exec('ALTER TABLE materials ADD COLUMN file_name VARCHAR(255)');
+        $pdo->exec('ALTER TABLE materials ADD COLUMN file_size INT');
+        $map = ['nen-tang' => 'nhan-biet', 'cung-co' => 'thong-hieu', 'mo-rong' => 'van-dung'];
+        foreach (['materials', 'questions', 'assignments', 'students', 'submissions'] as $tb) {
+            foreach ($map as $old => $new) $pdo->prepare("UPDATE $tb SET level = ? WHERE level = ?")->execute([$new, $old]);
+        }
+        $pdo->exec("DELETE FROM meta WHERE k = 'version'");
+        $pdo->exec("INSERT INTO meta (k, v) VALUES ('version', '2')");
+    }
+}
+
+/** Xóa file đã tải lên của các học liệu (trước khi xóa bản ghi). */
+function delete_material_files(PDO $pdo, string $where, array $args = []): void {
+    $st = $pdo->prepare("SELECT file_path FROM materials WHERE file_path IS NOT NULL AND file_path <> '' AND ($where)");
+    $st->execute($args);
+    foreach ($st->fetchAll(PDO::FETCH_COLUMN) as $f) {
+        $full = __DIR__ . '/../' . $f;
+        if (preg_match('~^uploads/[a-f0-9]{24}\.[a-z0-9]+$~', $f) && is_file($full)) @unlink($full);
     }
 }
 
@@ -108,42 +132,42 @@ function seed_sample(PDO $pdo, int $teacherId): void {
     }
 
     $materials = [
-        ['Nguyên hàm – Tích phân', 'nen-tang', 'bai-giang', 'Bảng nguyên hàm cơ bản', "∫xⁿdx = xⁿ⁺¹/(n+1) + C (n ≠ −1)\n∫1/x dx = ln|x| + C\n∫eˣdx = eˣ + C\n∫cos x dx = sin x + C\n∫sin x dx = −cos x + C"],
-        ['Nguyên hàm – Tích phân', 'nen-tang', 'video', 'Video: Khái niệm nguyên hàm', 'Xem video và ghi lại định nghĩa nguyên hàm của một hàm số.'],
-        ['Nguyên hàm – Tích phân', 'cung-co', 'phieu-hoc-tap', 'Phiếu bài tập: Tính tích phân bằng định nghĩa', "Công thức Newton – Leibniz: ∫ₐᵇ f(x)dx = F(b) − F(a).\nLàm 10 bài tập trong phiếu, đối chiếu đáp án ở cuối."],
+        ['Nguyên hàm – Tích phân', 'nhan-biet', 'bai-giang', 'Bảng nguyên hàm cơ bản', "∫xⁿdx = xⁿ⁺¹/(n+1) + C (n ≠ −1)\n∫1/x dx = ln|x| + C\n∫eˣdx = eˣ + C\n∫cos x dx = sin x + C\n∫sin x dx = −cos x + C"],
+        ['Nguyên hàm – Tích phân', 'nhan-biet', 'video', 'Video: Khái niệm nguyên hàm', 'Xem video và ghi lại định nghĩa nguyên hàm của một hàm số.'],
+        ['Nguyên hàm – Tích phân', 'thong-hieu', 'phieu-hoc-tap', 'Phiếu bài tập: Tính tích phân bằng định nghĩa', "Công thức Newton – Leibniz: ∫ₐᵇ f(x)dx = F(b) − F(a).\nLàm 10 bài tập trong phiếu, đối chiếu đáp án ở cuối."],
         ['Nguyên hàm – Tích phân', 'van-dung', 'bai-giang', 'Ứng dụng tích phân tính diện tích hình phẳng', 'S = ∫ₐᵇ |f(x) − g(x)| dx. Chú ý xét dấu f(x) − g(x) trên từng đoạn.'],
-        ['Nguyên hàm – Tích phân', 'mo-rong', 'tu-lieu', 'Tích phân và bài toán chuyển động', 'Quãng đường vật đi được từ t = a đến t = b: s = ∫ₐᵇ v(t) dt.'],
-        ['Thị trường và cơ chế thị trường', 'nen-tang', 'bai-giang', 'Khái niệm, các loại và chức năng của thị trường', "Thị trường có 3 chức năng: thừa nhận; thông tin; điều tiết, kích thích hoặc hạn chế sản xuất và tiêu dùng."],
-        ['Thị trường và cơ chế thị trường', 'cung-co', 'phieu-hoc-tap', 'Phiếu học tập: Sơ đồ tư duy cơ chế thị trường', 'Hoàn thành sơ đồ tư duy về ưu điểm và nhược điểm của cơ chế thị trường.'],
+        ['Nguyên hàm – Tích phân', 'van-dung', 'tu-lieu', 'Tích phân và bài toán chuyển động', 'Quãng đường vật đi được từ t = a đến t = b: s = ∫ₐᵇ v(t) dt.'],
+        ['Thị trường và cơ chế thị trường', 'nhan-biet', 'bai-giang', 'Khái niệm, các loại và chức năng của thị trường', "Thị trường có 3 chức năng: thừa nhận; thông tin; điều tiết, kích thích hoặc hạn chế sản xuất và tiêu dùng."],
+        ['Thị trường và cơ chế thị trường', 'thong-hieu', 'phieu-hoc-tap', 'Phiếu học tập: Sơ đồ tư duy cơ chế thị trường', 'Hoàn thành sơ đồ tư duy về ưu điểm và nhược điểm của cơ chế thị trường.'],
         ['Thị trường và cơ chế thị trường', 'van-dung', 'tu-lieu', 'Tình huống: Giá thịt lợn tăng mạnh', 'Phân tích tác động của giá cả thị trường tới người sản xuất và người tiêu dùng.'],
-        ['Ngân sách nhà nước và thuế', 'nen-tang', 'bai-giang', 'Thuế là gì? Các loại thuế ở Việt Nam', 'Thuế trực thu (thu nhập cá nhân, thu nhập doanh nghiệp) và thuế gián thu (giá trị gia tăng, tiêu thụ đặc biệt, xuất nhập khẩu).'],
-        ['Tín dụng', 'nen-tang', 'bai-giang', 'Đặc điểm và vai trò của tín dụng', 'Tín dụng dựa trên sự tin tưởng, có tính tạm thời và tính hoàn trả cả gốc lẫn lãi.'],
+        ['Ngân sách nhà nước và thuế', 'nhan-biet', 'bai-giang', 'Thuế là gì? Các loại thuế ở Việt Nam', 'Thuế trực thu (thu nhập cá nhân, thu nhập doanh nghiệp) và thuế gián thu (giá trị gia tăng, tiêu thụ đặc biệt, xuất nhập khẩu).'],
+        ['Tín dụng', 'nhan-biet', 'bai-giang', 'Đặc điểm và vai trò của tín dụng', 'Tín dụng dựa trên sự tin tưởng, có tính tạm thời và tính hoàn trả cả gốc lẫn lãi.'],
     ];
     foreach ($materials as [$topic, $level, $type, $title, $content]) {
         insert($pdo, 'materials', ['topic_id' => $topics[$topic], 'level' => $level, 'type' => $type, 'title' => $title, 'url' => '', 'content' => $content, 'is_sample' => 1, 'created_by' => $teacherId, 'created_at' => $t]);
     }
 
     $questions = [
-        ['Nguyên hàm – Tích phân', 'nen-tang', '∫x² dx bằng', ['x³/3 + C', '2x + C', 'x³ + C', '3x³ + C'], 0, '∫xⁿdx = xⁿ⁺¹/(n+1) + C với n = 2.'],
-        ['Nguyên hàm – Tích phân', 'nen-tang', '∫cos x dx bằng', ['−sin x + C', 'sin x + C', 'cos x + C', '−cos x + C'], 1, '(sin x)′ = cos x.'],
-        ['Nguyên hàm – Tích phân', 'nen-tang', '∫eˣ dx bằng', ['xeˣ + C', 'eˣ⁺¹ + C', 'eˣ + C', 'eˣ/x + C'], 2, '(eˣ)′ = eˣ.'],
-        ['Nguyên hàm – Tích phân', 'nen-tang', 'Giá trị của ∫₀¹ 2x dx là', ['2', '1', '1/2', '0'], 1, '[x²]₀¹ = 1 − 0 = 1.'],
-        ['Nguyên hàm – Tích phân', 'cung-co', 'Giá trị của ∫₁² (3x² − 2x) dx là', ['4', '6', '3', '5'], 0, '[x³ − x²]₁² = (8 − 4) − (1 − 1) = 4.'],
-        ['Nguyên hàm – Tích phân', 'cung-co', 'Với x > 0, ∫(1/x) dx bằng', ['−1/x² + C', 'ln x + C', 'x·ln x + C', '1/x² + C'], 1, '(ln x)′ = 1/x.'],
-        ['Nguyên hàm – Tích phân', 'cung-co', 'F(x) là một nguyên hàm của f(x) = 2x + 1 và F(0) = 3. Giá trị F(1) là', ['4', '5', '6', '3'], 1, 'F(x) = x² + x + 3 nên F(1) = 5.'],
+        ['Nguyên hàm – Tích phân', 'nhan-biet', '∫x² dx bằng', ['x³/3 + C', '2x + C', 'x³ + C', '3x³ + C'], 0, '∫xⁿdx = xⁿ⁺¹/(n+1) + C với n = 2.'],
+        ['Nguyên hàm – Tích phân', 'nhan-biet', '∫cos x dx bằng', ['−sin x + C', 'sin x + C', 'cos x + C', '−cos x + C'], 1, '(sin x)′ = cos x.'],
+        ['Nguyên hàm – Tích phân', 'nhan-biet', '∫eˣ dx bằng', ['xeˣ + C', 'eˣ⁺¹ + C', 'eˣ + C', 'eˣ/x + C'], 2, '(eˣ)′ = eˣ.'],
+        ['Nguyên hàm – Tích phân', 'nhan-biet', 'Giá trị của ∫₀¹ 2x dx là', ['2', '1', '1/2', '0'], 1, '[x²]₀¹ = 1 − 0 = 1.'],
+        ['Nguyên hàm – Tích phân', 'thong-hieu', 'Giá trị của ∫₁² (3x² − 2x) dx là', ['4', '6', '3', '5'], 0, '[x³ − x²]₁² = (8 − 4) − (1 − 1) = 4.'],
+        ['Nguyên hàm – Tích phân', 'thong-hieu', 'Với x > 0, ∫(1/x) dx bằng', ['−1/x² + C', 'ln x + C', 'x·ln x + C', '1/x² + C'], 1, '(ln x)′ = 1/x.'],
+        ['Nguyên hàm – Tích phân', 'thong-hieu', 'F(x) là một nguyên hàm của f(x) = 2x + 1 và F(0) = 3. Giá trị F(1) là', ['4', '5', '6', '3'], 1, 'F(x) = x² + x + 3 nên F(1) = 5.'],
         ['Nguyên hàm – Tích phân', 'van-dung', 'Diện tích hình phẳng giới hạn bởi y = x², y = 0, x = 0, x = 2 là', ['4', '8/3', '2', '16/3'], 1, 'S = ∫₀² x² dx = 8/3.'],
         ['Nguyên hàm – Tích phân', 'van-dung', 'Giá trị của ∫₀^(π/2) sin x dx là', ['0', '−1', '1', 'π/2'], 2, '[−cos x]₀^(π/2) = 0 − (−1) = 1.'],
         ['Nguyên hàm – Tích phân', 'van-dung', 'Giá trị của ∫₀¹ x·eˣ dx là', ['e', '1', 'e − 1', '2e − 1'], 1, 'Tích phân từng phần: [xeˣ − eˣ]₀¹ = 0 − (−1) = 1.'],
-        ['Nguyên hàm – Tích phân', 'mo-rong', 'Quay hình phẳng giới hạn bởi y = √x, y = 0, x = 0, x = 4 quanh trục Ox. Thể tích khối tròn xoay là', ['8π', '16π', '4π', '32π/3'], 0, 'V = π∫₀⁴ x dx = 8π.'],
-        ['Nguyên hàm – Tích phân', 'mo-rong', 'Một vật chuyển động với vận tốc v(t) = 3t² + 2 (m/s). Quãng đường vật đi được từ t = 0 đến t = 2 giây là', ['10 m', '12 m', '14 m', '8 m'], 1, 's = ∫₀² (3t² + 2) dt = [t³ + 2t]₀² = 12 m.'],
-        ['Thị trường và cơ chế thị trường', 'nen-tang', 'Căn cứ vào đối tượng giao dịch, thị trường được chia thành', ['Thị trường trong nước và thị trường thế giới', 'Thị trường hàng hoá và thị trường dịch vụ', 'Thị trường độc quyền và thị trường cạnh tranh', 'Thị trường truyền thống và thị trường trực tuyến'], 1, ''],
-        ['Thị trường và cơ chế thị trường', 'nen-tang', 'Đâu KHÔNG phải là chức năng của thị trường?', ['Chức năng thừa nhận', 'Chức năng thông tin', 'Chức năng cất trữ', 'Chức năng điều tiết, kích thích hoặc hạn chế sản xuất và tiêu dùng'], 2, 'Cất trữ là chức năng của tiền tệ.'],
-        ['Thị trường và cơ chế thị trường', 'cung-co', 'Khi cung lớn hơn cầu, giá cả thị trường có xu hướng', ['Tăng', 'Giảm', 'Giữ nguyên', 'Không xác định'], 1, ''],
+        ['Nguyên hàm – Tích phân', 'van-dung', 'Quay hình phẳng giới hạn bởi y = √x, y = 0, x = 0, x = 4 quanh trục Ox. Thể tích khối tròn xoay là', ['8π', '16π', '4π', '32π/3'], 0, 'V = π∫₀⁴ x dx = 8π.'],
+        ['Nguyên hàm – Tích phân', 'van-dung', 'Một vật chuyển động với vận tốc v(t) = 3t² + 2 (m/s). Quãng đường vật đi được từ t = 0 đến t = 2 giây là', ['10 m', '12 m', '14 m', '8 m'], 1, 's = ∫₀² (3t² + 2) dt = [t³ + 2t]₀² = 12 m.'],
+        ['Thị trường và cơ chế thị trường', 'nhan-biet', 'Căn cứ vào đối tượng giao dịch, thị trường được chia thành', ['Thị trường trong nước và thị trường thế giới', 'Thị trường hàng hoá và thị trường dịch vụ', 'Thị trường độc quyền và thị trường cạnh tranh', 'Thị trường truyền thống và thị trường trực tuyến'], 1, ''],
+        ['Thị trường và cơ chế thị trường', 'nhan-biet', 'Đâu KHÔNG phải là chức năng của thị trường?', ['Chức năng thừa nhận', 'Chức năng thông tin', 'Chức năng cất trữ', 'Chức năng điều tiết, kích thích hoặc hạn chế sản xuất và tiêu dùng'], 2, 'Cất trữ là chức năng của tiền tệ.'],
+        ['Thị trường và cơ chế thị trường', 'thong-hieu', 'Khi cung lớn hơn cầu, giá cả thị trường có xu hướng', ['Tăng', 'Giảm', 'Giữ nguyên', 'Không xác định'], 1, ''],
         ['Thị trường và cơ chế thị trường', 'van-dung', 'Giá thịt lợn tăng cao, nhiều hộ gia đình mở rộng quy mô chăn nuôi. Điều này thể hiện chức năng nào của thị trường?', ['Chức năng thừa nhận', 'Chức năng thông tin', 'Chức năng điều tiết, kích thích sản xuất', 'Chức năng thước đo giá trị'], 2, ''],
-        ['Thị trường và cơ chế thị trường', 'mo-rong', 'Biểu hiện nào sau đây là hạn chế của cơ chế thị trường?', ['Kích thích đổi mới công nghệ', 'Doanh nghiệp chạy theo lợi nhuận, gây ô nhiễm môi trường', 'Hàng hoá đa dạng, phong phú', 'Thúc đẩy cạnh tranh'], 1, ''],
-        ['Ngân sách nhà nước và thuế', 'nen-tang', 'Thuế là khoản nộp ngân sách nhà nước mang tính', ['Tự nguyện', 'Bắt buộc', 'Ủng hộ', 'Tuỳ theo thu nhập'], 1, ''],
-        ['Ngân sách nhà nước và thuế', 'cung-co', 'Thuế nào sau đây là thuế gián thu?', ['Thuế thu nhập cá nhân', 'Thuế thu nhập doanh nghiệp', 'Thuế giá trị gia tăng', 'Thuế sử dụng đất nông nghiệp'], 2, ''],
-        ['Tín dụng', 'nen-tang', 'Đặc điểm nào sau đây KHÔNG phải của tín dụng?', ['Dựa trên sự tin tưởng', 'Có tính tạm thời', 'Có tính hoàn trả cả gốc lẫn lãi', 'Người vay không phải hoàn trả'], 3, ''],
+        ['Thị trường và cơ chế thị trường', 'van-dung', 'Biểu hiện nào sau đây là hạn chế của cơ chế thị trường?', ['Kích thích đổi mới công nghệ', 'Doanh nghiệp chạy theo lợi nhuận, gây ô nhiễm môi trường', 'Hàng hoá đa dạng, phong phú', 'Thúc đẩy cạnh tranh'], 1, ''],
+        ['Ngân sách nhà nước và thuế', 'nhan-biet', 'Thuế là khoản nộp ngân sách nhà nước mang tính', ['Tự nguyện', 'Bắt buộc', 'Ủng hộ', 'Tuỳ theo thu nhập'], 1, ''],
+        ['Ngân sách nhà nước và thuế', 'thong-hieu', 'Thuế nào sau đây là thuế gián thu?', ['Thuế thu nhập cá nhân', 'Thuế thu nhập doanh nghiệp', 'Thuế giá trị gia tăng', 'Thuế sử dụng đất nông nghiệp'], 2, ''],
+        ['Tín dụng', 'nhan-biet', 'Đặc điểm nào sau đây KHÔNG phải của tín dụng?', ['Dựa trên sự tin tưởng', 'Có tính tạm thời', 'Có tính hoàn trả cả gốc lẫn lãi', 'Người vay không phải hoàn trả'], 3, ''],
     ];
     foreach ($questions as [$topic, $level, $text, $opts, $ans, $exp]) {
         insert($pdo, 'questions', ['topic_id' => $topics[$topic], 'level' => $level, 'text' => $text, 'options' => json_encode($opts, JSON_UNESCAPED_UNICODE), 'answer' => $ans, 'explanation' => $exp, 'is_sample' => 1, 'created_by' => $teacherId, 'created_at' => $t]);
@@ -153,8 +177,8 @@ function seed_sample(PDO $pdo, int $teacherId): void {
     $last = ['Nguyễn', 'Trần', 'Lê', 'Phạm', 'Hoàng', 'Vũ', 'Đặng', 'Bùi', 'Đỗ', 'Ngô', 'Dương', 'Lý'];
     $mid = ['Thị', 'Văn', 'Minh', 'Ngọc', 'Gia', 'Thanh', 'Đức', 'Bảo', 'Hoài', 'Khánh'];
     $first = ['An', 'Bình', 'Châu', 'Dũng', 'Giang', 'Hà', 'Hải', 'Hiếu', 'Hoa', 'Huy', 'Khang', 'Lan', 'Linh', 'Long', 'Mai', 'Minh', 'My', 'Nam', 'Ngân', 'Nhi', 'Phong', 'Phúc', 'Quân', 'Quỳnh', 'Sơn', 'Tâm', 'Thảo', 'Thư', 'Trang', 'Trung', 'Tú', 'Tuấn', 'Uyên', 'Vy', 'Yến', 'Đạt'];
-    // 5 nền tảng, 13 củng cố, 12 vận dụng, 6 mở rộng
-    $levels = array_merge(array_fill(0, 5, 'nen-tang'), array_fill(0, 13, 'cung-co'), array_fill(0, 12, 'van-dung'), array_fill(0, 6, 'mo-rong'));
+    // 9 nhận biết, 16 thông hiểu, 11 vận dụng
+    $levels = array_merge(array_fill(0, 9, 'nhan-biet'), array_fill(0, 16, 'thong-hieu'), array_fill(0, 11, 'van-dung'));
     $students = [];
     for ($i = 0; $i < 36; $i++) {
         $name = $last[$i % 12] . ' ' . $mid[($i * 7) % 10] . ' ' . $first[$i];
@@ -162,8 +186,8 @@ function seed_sample(PDO $pdo, int $teacherId): void {
     }
 
     $assignDefs = [
-        ['Tín dụng', 'nen-tang'],
-        ['Ngân sách nhà nước và thuế', 'nen-tang'],
+        ['Tín dụng', 'tat-ca'],
+        ['Ngân sách nhà nước và thuế', 'nhan-biet'],
         ['Thị trường và cơ chế thị trường', 'auto'],
         ['Nguyên hàm – Tích phân', 'auto'],
     ];
@@ -172,7 +196,7 @@ function seed_sample(PDO $pdo, int $teacherId): void {
         $assignIds[] = insert($pdo, 'assignments', ['class_id' => $classId, 'topic_id' => $topics[$topic], 'level' => $level, 'note' => '', 'due_date' => date('Y-m-d', strtotime('+' . (3 + $k * 2) . ' days')), 'is_sample' => 1, 'created_by' => $teacherId, 'created_at' => $t]);
     }
     // 28 bài nộp mẫu: 5 em làm đủ 4 bài, 8 em làm 1 bài
-    $scoreFor = ['nen-tang' => 25, 'cung-co' => 60, 'van-dung' => 80, 'mo-rong' => 100];
+    $scoreFor = ['nhan-biet' => 25, 'thong-hieu' => 50, 'van-dung' => 100];
     foreach ($students as $i => $s) {
         $count = $i < 5 ? 4 : ($i < 13 ? 1 : 0);
         for ($a = 0; $a < $count; $a++) {
@@ -192,6 +216,7 @@ function clear_sample(PDO $pdo): void {
     $pdo->exec('DELETE FROM assignments WHERE is_sample = 1 OR topic_id IN (SELECT id FROM topics WHERE is_sample = 1) OR class_id IN (SELECT id FROM classes WHERE is_sample = 1)');
     $pdo->exec('DELETE FROM students WHERE is_sample = 1 OR class_id IN (SELECT id FROM classes WHERE is_sample = 1)');
     $pdo->exec('DELETE FROM classes WHERE is_sample = 1');
+    delete_material_files($pdo, 'is_sample = 1 OR topic_id IN (SELECT id FROM topics WHERE is_sample = 1)');
     $pdo->exec('DELETE FROM materials WHERE is_sample = 1 OR topic_id IN (SELECT id FROM topics WHERE is_sample = 1)');
     $pdo->exec('DELETE FROM questions WHERE is_sample = 1 OR topic_id IN (SELECT id FROM topics WHERE is_sample = 1)');
     $pdo->exec('DELETE FROM topics WHERE is_sample = 1');

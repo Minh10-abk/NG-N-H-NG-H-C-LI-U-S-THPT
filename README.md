@@ -1,7 +1,7 @@
 # Ngân hàng học liệu số THPT
 
-Ứng dụng web cho giáo viên THPT: lưu kho học liệu và câu hỏi theo môn, chủ đề; giao bài cho lớp theo 4 mức năng lực
-(Nền tảng, Củng cố, Vận dụng, Mở rộng); học sinh đăng nhập bằng mã riêng để học và làm bài trắc nghiệm, hệ thống tự chấm
+Ứng dụng web cho giáo viên THPT: lưu kho học liệu và câu hỏi theo môn, chủ đề; giao bài cho lớp theo mức độ
+(Nhận biết, Thông hiểu, Vận dụng, hoặc tất cả cấp độ); học sinh đăng nhập bằng mã riêng để học và làm bài trắc nghiệm, hệ thống tự chấm
 và tự xếp nhóm năng lực.
 
 ## Tính năng
@@ -12,7 +12,7 @@ và tự xếp nhóm năng lực.
 | Học sinh | Thêm cả danh sách (dán mỗi dòng một tên), mã đăng nhập 6 ký tự, in mã, đặt mức mặc định |
 | Giao bài | Chọn môn, chủ đề, mức độ (hoặc tự động theo năng lực từng em), hạn nộp, lời nhắn |
 | Báo cáo | Bảng điểm học sinh × bài giao, tải file CSV mở bằng Excel |
-| Học liệu | Bài giảng, kế hoạch bài dạy, video, phiếu học tập, đề kiểm tra, tư liệu. Link YouTube / Google Drive hiện xem trực tiếp |
+| Học liệu | Tải file lên (Word, PDF, PowerPoint, Excel, ảnh, video, tối đa 50 MB), học sinh xem trước và tải về. Bài giảng, kế hoạch bài dạy, video, phiếu học tập, đề kiểm tra, tư liệu. Link YouTube / Google Drive hiện xem trực tiếp |
 | Câu hỏi | Ngân hàng câu trắc nghiệm theo chủ đề và mức độ, có giải thích |
 | Thử vai học sinh | Xem và làm thử bài đúng như một học sinh cụ thể (không lưu kết quả) |
 | Tài khoản | Đổi PIN, quản trị viên thêm / xóa giáo viên, đặt lại PIN |
@@ -43,6 +43,8 @@ api/index.php           API (POST JSON {"action": ...})
 api/db.php              Kết nối CSDL, tạo bảng, dữ liệu mẫu
 api/config.sample.php   Mẫu cấu hình MySQL (không bắt buộc)
 data/                   Nơi lưu file SQLite (bị chặn truy cập từ web)
+uploads/                File học liệu giáo viên tải lên (không chạy được mã PHP)
+api/upload.php          Nhận file tải lên
 .github/workflows/      Tự động deploy lên Hostinger qua FTP
 ```
 

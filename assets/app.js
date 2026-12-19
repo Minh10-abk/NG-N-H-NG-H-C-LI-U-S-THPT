@@ -33,20 +33,25 @@ function toast(msg, err = false) {
 const guard = (fn) => async (...a) => { try { await fn(...a); } catch (e) { toast(e.message, true); } };
 
 const LEVELS = {
-  'nen-tang': { name: 'Nền tảng', color: '#1e4766' },
-  'cung-co':  { name: 'Củng cố',  color: '#2bb39a' },
-  'van-dung': { name: 'Vận dụng', color: '#f5c04f' },
-  'mo-rong':  { name: 'Mở rộng',  color: '#a8e3d6' },
+  'nhan-biet':  { name: 'Nhận biết',  color: '#1e4766' },
+  'thong-hieu': { name: 'Thông hiểu', color: '#2bb39a' },
+  'van-dung':   { name: 'Vận dụng',   color: '#f5c04f' },
 };
+const ALL_LEVEL = { name: 'Tất cả cấp độ', color: '#7fcfbf' };
 const TYPES = {
   'bai-giang': 'Bài giảng', 'ke-hoach': 'Kế hoạch bài dạy', 'video': 'Video',
   'phieu-hoc-tap': 'Phiếu học tập', 'de-kiem-tra': 'Đề kiểm tra', 'tu-lieu': 'Tư liệu tham khảo',
 };
+const levelInfo = (l) => (l === 'tat-ca' ? ALL_LEVEL : LEVELS[l] || { name: l, color: '#9aa9b3' });
 const levelPill = (l) => l === 'auto'
   ? '<span class="pill" style="background:#eef2f4">Theo năng lực</span>'
-  : `<span class="pill" style="background:${LEVELS[l].color}22"><span class="dot" style="background:${LEVELS[l].color}"></span>${LEVELS[l].name}</span>`;
-const levelOptions = (sel, auto = false) => (auto ? `<option value="auto" ${sel === 'auto' ? 'selected' : ''}>Tự động theo năng lực từng em</option>` : '') +
+  : `<span class="pill" style="background:${levelInfo(l).color}22"><span class="dot" style="background:${levelInfo(l).color}"></span>${levelInfo(l).name}</span>`;
+/* opts: { auto: thêm "Tự động theo năng lực", all: thêm "Tất cả cấp độ" } */
+const levelOptions = (sel, opts = {}) => (opts.auto ? `<option value="auto" ${sel === 'auto' ? 'selected' : ''}>Tự động theo năng lực từng em</option>` : '') +
+  (opts.all ? `<option value="tat-ca" ${sel === 'tat-ca' ? 'selected' : ''}>Tất cả cấp độ (Nhận biết, Thông hiểu, Vận dụng)</option>` : '') +
   Object.entries(LEVELS).map(([k, v]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${v.name}</option>`).join('');
+const fmtSize = (b) => (!b ? '' : b < 1048576 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1048576).toFixed(1)} MB`);
+const fileExt = (n) => (String(n || '').split('.').pop() || '').toLowerCase();
 const fmtDate = (d) => d ? d.slice(0, 10).split('-').reverse().join('/') : '';
 
 // ---------------------------------------------------------------- biểu tượng
@@ -80,6 +85,8 @@ const P = {
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c.8-4.2 4-6.5 8-6.5s7.2 2.3 8 6.5"/>',
   lock: '<rect x="5" y="10" width="14" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><path d="M12 14.5v2.5"/>',
   headset: '<path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="3" y="13" width="4" height="6" rx="1.5"/><rect x="17" y="13" width="4" height="6" rx="1.5"/><path d="M19 19c0 1.5-2 2.5-5 2.5"/>',
+  upload: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v4h16v-4"/>',
+  paperclip: '<path d="M20 11.5 12.5 19a5 5 0 0 1-7-7L13 4.5a3.3 3.3 0 0 1 4.7 4.7L10.2 16.7a1.7 1.7 0 0 1-2.4-2.4L14.5 7.6"/>',
   print: '<path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/>',
 };
 const ic = (n, cls = '') => `<svg class="icon ${cls}" viewBox="0 0 24 24">${P[n]}</svg>`;
@@ -380,7 +387,7 @@ async function pageDashboard(el, topicId = null) {
     <form class="section-body form-row" id="quick-assign">
       <label class="field">Môn học<div class="with-icon">${ic('book')}<select class="input" name="subject">${cat.subjects.map((s) => `<option value="${s.id}" ${s.id == subjId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div></label>
       <label class="field">Chủ đề<div class="with-icon">${ic('target')}<select class="input" name="topic_id" required></select></div></label>
-      <label class="field">Mức độ<div class="with-icon">${ic('signal')}<select class="input" name="level">${levelOptions('auto', true)}</select></div></label>
+      <label class="field">Mức độ<div class="with-icon">${ic('signal')}<select class="input" name="level">${levelOptions('auto', { auto: true, all: true })}</select></div></label>
       <button class="btn lg">${ic('send')} Giao bài</button>
     </form></div>`;
   const f = $('#quick-assign', el);
@@ -429,7 +436,7 @@ async function pageStudents(el) {
     const s = list.find((x) => x.id == b.dataset.id);
     switch (b.dataset.a) {
       case 'add': modal('Thêm học sinh vào lớp ' + c.name, `<label class="field">Danh sách họ tên (mỗi dòng một em)<textarea class="input" name="names" rows="10" required placeholder="Nguyễn Văn An&#10;Trần Thị Bình"></textarea></label>
-          <label class="field">Mức năng lực mặc định<select class="input" name="level">${levelOptions('cung-co')}</select></label>
+          <label class="field">Mức năng lực mặc định<select class="input" name="level">${levelOptions('thong-hieu')}</select></label>
           <p class="muted small" style="margin:0">Mỗi em được cấp một mã đăng nhập riêng gồm 6 ký tự. Mức năng lực sẽ tự cập nhật theo kết quả làm bài.</p>`,
         { okText: 'Thêm', onOk: async (fd) => { const r = await api('students_add', { class_id: state.classId, ...formObj(fd) }); toast(`Đã thêm ${r.added} học sinh`); pageStudents(el); } }); break;
       case 'edit': modal('Sửa học sinh', `<label class="field">Họ tên<input class="input" name="name" required value="${esc(s.name)}"></label>
@@ -460,7 +467,7 @@ async function pageAssign(el) {
       <div class="form-row" style="grid-template-columns:1fr 1fr 1fr">
         <label class="field">Môn học<select class="input" name="subject">${cat.subjects.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select></label>
         <label class="field">Chủ đề<select class="input" name="topic_id" required></select></label>
-        <label class="field">Mức độ<select class="input" name="level">${levelOptions('auto', true)}</select></label></div>
+        <label class="field">Mức độ<select class="input" name="level">${levelOptions('auto', { auto: true, all: true })}</select></label></div>
       <div class="form-row" style="grid-template-columns:1fr 2fr auto">
         <label class="field">Hạn nộp<input class="input" type="date" name="due_date"></label>
         <label class="field">Lời nhắn cho học sinh<input class="input" name="note" placeholder="Không bắt buộc"></label>
@@ -525,11 +532,11 @@ function topicSelect(cat, sel, name = 'topic_id') {
 }
 function filterBar(cat) {
   return `<select class="input" data-f="subject"><option value="">Tất cả môn</option>${cat.subjects.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select>
-    <select class="input" data-f="level"><option value="">Mọi mức độ</option>${levelOptions('')}</select><input class="input" data-f="q" placeholder="Tìm theo tên…">`;
+    <select class="input" data-f="level"><option value="">Mọi mức độ</option>${levelOptions('', { all: true })}</select><input class="input" data-f="q" placeholder="Tìm theo tên…">`;
 }
 function applyFilter(el, items, keyText) {
   const sv = $('[data-f=subject]', el).value, lv = $('[data-f=level]', el).value, qv = $('[data-f=q]', el).value.toLowerCase();
-  return items.filter((m) => (!sv || m.subject_id == sv) && (!lv || m.level === lv) && (!qv || keyText(m).toLowerCase().includes(qv)));
+  return items.filter((m) => (!sv || m.subject_id == sv) && (!lv || m.level === lv || (lv !== 'tat-ca' && m.level === 'tat-ca')) && (!qv || keyText(m).toLowerCase().includes(qv)));
 }
 
 async function pageMaterials(el) {
@@ -539,7 +546,7 @@ async function pageMaterials(el) {
     <div class="table-wrap"><table class="tbl"><thead><tr><th>Tên học liệu</th><th>Loại</th><th>Môn · Chủ đề</th><th>Mức độ</th><th></th></tr></thead><tbody id="rows"></tbody></table></div></div>`;
   const draw = () => {
     const list = applyFilter(el, items, (m) => m.title + ' ' + m.topic_name);
-    $('#rows', el).innerHTML = list.map((m) => `<tr><td><b>${esc(m.title)}</b>${m.is_sample == 1 ? '<span class="tag-sample">Mẫu</span>' : ''}${m.url ? ` <a href="${esc(m.url)}" target="_blank" rel="noopener" title="Mở liên kết">${ic('link')}</a>` : ''}</td>
+    $('#rows', el).innerHTML = list.map((m) => `<tr><td><b>${esc(m.title)}</b>${m.is_sample == 1 ? '<span class="tag-sample">Mẫu</span>' : ''}${m.file_path ? ` <a href="${esc(m.file_path)}" target="_blank" rel="noopener" title="${esc(m.file_name)}">${ic('paperclip')}</a>` : ''}${m.url ? ` <a href="${esc(m.url)}" target="_blank" rel="noopener" title="Mở liên kết">${ic('link')}</a>` : ''}${m.file_name ? `<div class="muted small">${esc(m.file_name)} · ${fmtSize(m.file_size)}</div>` : ''}</td>
       <td>${esc(TYPES[m.type] || m.type)}</td><td>${esc(m.subject_name)} · ${esc(m.topic_name)}</td><td>${levelPill(m.level)}</td>
       <td class="actions"><button class="btn ghost sm" data-a="edit" data-id="${m.id}">${ic('edit')}</button><button class="btn danger sm" data-a="del" data-id="${m.id}">${ic('trash')}</button></td></tr>`).join('')
       || '<tr><td colspan="5" class="empty">Chưa có học liệu phù hợp.</td></tr>';
@@ -548,15 +555,47 @@ async function pageMaterials(el) {
   $$('[data-f]', el).forEach((i) => i.addEventListener('input', draw));
   const form = (m = {}) => {
     if (!cat.topics.length) return toast('Hãy tạo môn và chủ đề trước (nút “Môn & chủ đề”)', true);
-    modal(m.id ? 'Sửa học liệu' : 'Thêm học liệu', `<label class="field">Tên học liệu<input class="input" name="title" required value="${esc(m.title)}"></label>
+    let file = m.file_path ? { file_path: m.file_path, file_name: m.file_name, file_size: m.file_size } : null;
+    const bg = modal(m.id ? 'Sửa học liệu' : 'Thêm học liệu', `<label class="field">Tên học liệu<input class="input" name="title" required value="${esc(m.title)}"></label>
       <div class="two"><label class="field">Chủ đề${topicSelect(cat, m.topic_id)}</label>
-      <label class="field">Mức độ<select class="input" name="level">${levelOptions(m.level || 'nen-tang')}</select></label></div>
+      <label class="field">Mức độ<select class="input" name="level">${levelOptions(m.level || 'tat-ca', { all: true })}</select></label></div>
       <label class="field">Loại<select class="input" name="type">${Object.entries(TYPES).map(([k, v]) => `<option value="${k}" ${k === m.type ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
-      <label class="field">Liên kết (Google Drive, YouTube, Canva…)<input class="input" name="url" type="url" value="${esc(m.url)}" placeholder="https://"></label>
-      <label class="field">Nội dung / hướng dẫn cho học sinh<textarea class="input" name="content" rows="6">${esc(m.content)}</textarea></label>
-      <p class="muted small" style="margin:0">Mẹo: link Google Drive cần để chế độ “Bất kỳ ai có đường liên kết”. Link YouTube và Google Drive sẽ hiện xem trực tiếp trong bài.</p>`,
-    { wide: true, onOk: async (fd) => { await api('material_save', { id: m.id, ...formObj(fd) }); state.catalog = null; pageMaterials(el); } });
+      <div class="field" style="display:grid;gap:8px"><b style="color:var(--navy)">Tải tài liệu lên (Word, PDF, PowerPoint, Excel, ảnh, video… tối đa 50 MB)</b>
+        <label class="dropzone" id="dz"><input type="file" id="file-input" accept="${UPLOAD_ACCEPT}" hidden>
+          ${ic('upload')}<span id="dz-text">Bấm để chọn file hoặc kéo thả file vào đây</span></label>
+        <div id="file-info"></div></div>
+      <label class="field">Hoặc liên kết (Google Drive, YouTube, Canva…)<input class="input" name="url" type="url" value="${esc(m.url)}" placeholder="https://"></label>
+      <label class="field">Nội dung / hướng dẫn cho học sinh<textarea class="input" name="content" rows="4">${esc(m.content)}</textarea></label>`,
+    { wide: true, okText: 'Lưu học liệu', onOk: async (fd) => {
+      const picked = $('#file-input', bg).files[0];
+      if (picked) {
+        $('#dz-text', bg).textContent = `Đang tải lên ${picked.name}…`;
+        file = await uploadFile(picked, (pct) => { $('#dz-text', bg).textContent = `Đang tải lên ${picked.name}… ${pct}%`; });
+      }
+      const d = formObj(fd);
+      if (!file && !d.url && !d.content.trim()) throw new Error('Hãy tải file lên, dán liên kết hoặc nhập nội dung');
+      await api('material_save', { id: m.id, ...d, file_path: file?.file_path || '', file_name: file?.file_name || '' });
+      state.catalog = null; pageMaterials(el);
+    } });
+    const info = $('#file-info', bg), input = $('#file-input', bg), dz = $('#dz', bg);
+    const showInfo = () => {
+      const f = input.files[0];
+      info.innerHTML = f ? `<div class="file-chip">${fileIcon(f.name)}<b>${esc(f.name)}</b><span class="muted small">${fmtSize(f.size)} · sẽ tải lên khi bấm Lưu</span><button type="button" class="x" id="rm-file">${ic('x')}</button></div>`
+        : file ? `<div class="file-chip">${fileIcon(file.file_name)}<a href="${esc(file.file_path)}" target="_blank" rel="noopener"><b>${esc(file.file_name)}</b></a><span class="muted small">${fmtSize(file.file_size)}</span><button type="button" class="x" id="rm-file" title="Bỏ file">${ic('x')}</button></div>` : '';
+      $('#rm-file', bg)?.addEventListener('click', () => { if (input.files[0]) input.value = ''; else file = null; showInfo(); });
+    };
+    input.addEventListener('change', () => {
+      const f = input.files[0];
+      if (f && f.size > 50 * 1048576) { toast('File tối đa 50 MB', true); input.value = ''; }
+      else if (f && !$('input[name=title]', bg).value) $('input[name=title]', bg).value = f.name.replace(/\.[^.]+$/, '');
+      showInfo();
+    });
+    dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('over'); });
+    dz.addEventListener('dragleave', () => dz.classList.remove('over'));
+    dz.addEventListener('drop', (e) => { e.preventDefault(); dz.classList.remove('over'); if (e.dataTransfer.files[0]) { input.files = e.dataTransfer.files; input.dispatchEvent(new Event('change')); } });
+    showInfo();
   };
+
   el.onclick = guard(async (e) => {
     const b = e.target.closest('[data-a]'); if (!b) return;
     const m = items.find((x) => x.id == b.dataset.id);
@@ -617,7 +656,7 @@ async function pageQuestions(el) {
     if (!cat.topics.length) return toast('Hãy tạo môn và chủ đề trước', true);
     const opts = [...q.options, '', '', '', ''].slice(0, Math.max(4, q.options.length));
     modal(q.id ? 'Sửa câu hỏi' : 'Thêm câu hỏi trắc nghiệm', `<div class="two"><label class="field">Chủ đề${topicSelect(cat, q.topic_id)}</label>
-      <label class="field">Mức độ<select class="input" name="level">${levelOptions(q.level || 'nen-tang')}</select></label></div>
+      <label class="field">Mức độ<select class="input" name="level">${levelOptions(q.level || 'nhan-biet', { all: true })}</select></label></div>
       <label class="field">Nội dung câu hỏi<textarea class="input" name="text" rows="3" required>${esc(q.text)}</textarea></label>
       <div class="field" style="display:grid;gap:8px"><b style="color:var(--navy)">Phương án (chọn đáp án đúng)</b>${opts.map((o, i) =>
         `<div class="opt-row"><input type="radio" name="answer" value="${i}" ${i == q.answer ? 'checked' : ''}><input class="input" name="opt${i}" value="${esc(o)}" placeholder="Phương án ${'ABCDEF'[i]}"></div>`).join('')}</div>
@@ -642,7 +681,7 @@ async function pageQuestions(el) {
 async function pageRolePlay(el) {
   const list = await api('students', { class_id: state.classId });
   el.innerHTML = `<div class="card"><h2>Xem app dưới góc nhìn học sinh</h2><p class="muted">Chọn một học sinh để xem danh sách bài, học liệu và làm thử bài đúng như em đó thấy. Bài làm thử <b>không</b> được lưu vào kết quả.</p>
-    <div class="toolbar"><select class="input" id="pick" style="min-width:320px">${list.map((s) => `<option value="${s.id}">${esc(s.name)} — ${LEVELS[s.level].name}</option>`).join('')}</select>
+    <div class="toolbar"><select class="input" id="pick" style="min-width:320px">${list.map((s) => `<option value="${s.id}">${esc(s.name)} — ${levelInfo(s.level).name}</option>`).join('')}</select>
     <button class="btn" id="go">${ic('eye')} Thử vai</button></div>${list.length ? '' : '<div class="empty">Lớp chưa có học sinh.</div>'}</div>`;
   $('#go', el).addEventListener('click', () => { const v = $('#pick', el).value; if (v) location.hash = `#/thu-vai/${v}`; });
 }
@@ -673,6 +712,38 @@ async function pageAccount(el) {
 }
 
 // ---------------------------------------------------------------- Ứng dụng học sinh
+const UPLOAD_ACCEPT = '.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.odt,.odp,.ods,.txt,.rtf,.jpg,.jpeg,.png,.gif,.webp,.mp3,.m4a,.wav,.mp4,.webm,.zip,.rar';
+function fileIcon(name) {
+  const e = fileExt(name);
+  const map = { pdf: ['PDF', '#d64541'], doc: ['W', '#2b579a'], docx: ['W', '#2b579a'], ppt: ['P', '#c43e1c'], pptx: ['P', '#c43e1c'], xls: ['X', '#217346'], xlsx: ['X', '#217346'] };
+  const [t, c] = map[e] || [e.toUpperCase().slice(0, 4) || 'FILE', '#5d6f7d'];
+  return `<span class="file-badge" style="background:${c}">${esc(t)}</span>`;
+}
+function uploadFile(file, onProgress) {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open('POST', 'api/upload.php');
+    x.setRequestHeader('X-Requested-With', 'hoclieu');
+    x.upload.onprogress = (e) => e.lengthComputable && onProgress?.(Math.round((100 * e.loaded) / e.total));
+    x.onload = () => { let b = {}; try { b = JSON.parse(x.responseText); } catch {} x.status === 200 && b.file_path ? resolve(b) : reject(new Error(b.error || `Tải file thất bại (mã ${x.status}). File có thể vượt giới hạn của hosting.`)); };
+    x.onerror = () => reject(new Error('Mất kết nối khi tải file'));
+    const fd = new FormData(); fd.append('file', file); x.send(fd);
+  });
+}
+/* Xem trước file ngay trong bài: PDF, ảnh, video, âm thanh; Word/PowerPoint/Excel qua trình xem Office Online */
+function filePreview(m) {
+  if (!m.file_path) return '';
+  const e = fileExt(m.file_path), src = esc(m.file_path);
+  if (e === 'pdf') return `<div class="embed tall"><iframe src="${src}#view=FitH" loading="lazy"></iframe></div>`;
+  if (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(e)) return `<img src="${src}" alt="${esc(m.file_name)}" style="max-width:100%;border-radius:10px">`;
+  if (['mp4', 'webm'].includes(e)) return `<video src="${src}" controls style="width:100%;border-radius:10px"></video>`;
+  if (['mp3', 'm4a', 'wav'].includes(e)) return `<audio src="${src}" controls style="width:100%"></audio>`;
+  if (['doc', 'docx', 'ppt', 'pptx', 'xls', 'xlsx'].includes(e) && !/^(localhost|127\.|192\.168\.)/.test(location.hostname)) {
+    const abs = new URL(m.file_path, location.href).href;
+    return `<div class="embed tall"><iframe src="https://view.officeapps.live.com/op/embed.aspx?src=${encodeURIComponent(abs)}" loading="lazy"></iframe></div>`;
+  }
+  return '';
+}
 function embedFor(url) {
   if (!url) return '';
   let m = url.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([\w-]{11})/);
@@ -714,8 +785,9 @@ async function studentAssignment(el, id, extra, base) {
       ${a.note ? `<div class="notice mt" style="margin-bottom:0">${esc(a.note)}</div>` : ''}</div>
     <div class="card mt"><h2 style="margin-bottom:12px">1. Học liệu</h2><div style="display:grid;gap:12px">
       ${d.materials.map((m) => { const emb = embedFor(m.url); return `<div class="mat"><div class="mat-head">${ic(m.type === 'video' ? 'eye' : 'book')}<b>${esc(m.title)}</b><span class="muted small">${esc(TYPES[m.type] || '')}</span></div>
-        ${m.content ? `<pre>${esc(m.content)}</pre>` : ''}${emb ? `<div class="embed"><iframe src="${esc(emb)}" allowfullscreen loading="lazy"></iframe></div>` : ''}
-        ${m.url ? `<div><a class="btn ghost sm" href="${esc(m.url)}" target="_blank" rel="noopener">${ic('link')} Mở học liệu</a></div>` : ''}</div>`; }).join('') || '<div class="muted">Chủ đề này chưa có học liệu.</div>'}</div></div>
+        ${m.content ? `<pre>${esc(m.content)}</pre>` : ''}${filePreview(m)}${emb ? `<div class="embed"><iframe src="${esc(emb)}" allowfullscreen loading="lazy"></iframe></div>` : ''}
+        <div class="toolbar" style="margin:0">${m.file_path ? `<a class="btn sm" href="${esc(m.file_path)}" download="${esc(m.file_name)}">${ic('download')} Tải về ${esc(m.file_name)} (${fmtSize(m.file_size)})</a>` : ''}
+        ${m.url ? `<a class="btn ghost sm" href="${esc(m.url)}" target="_blank" rel="noopener">${ic('link')} Mở liên kết</a>` : ''}</div></div>`; }).join('') || '<div class="muted">Chủ đề này chưa có học liệu.</div>'}</div></div>
     <form class="card mt" id="quiz"><h2 style="margin-bottom:12px">2. Luyện tập (${d.questions.length} câu)</h2><div style="display:grid;gap:12px">
       ${d.questions.map((q, i) => `<div class="q" data-q="${q.id}"><div class="qt">Câu ${i + 1}. ${esc(q.text)}</div>${q.options.map((o, j) =>
         `<label data-o="${j}"><input type="radio" name="q${q.id}" value="${j}"> <b>${'ABCDEF'[j]}.</b> ${esc(o)}</label>`).join('')}<div class="exp hidden"></div></div>`).join('') || '<div class="muted">Chưa có câu hỏi. Đọc xong học liệu, bấm Hoàn thành.</div>'}</div>

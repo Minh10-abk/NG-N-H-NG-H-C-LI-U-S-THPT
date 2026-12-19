@@ -48,7 +48,7 @@ Học sinh vào cùng địa chỉ, chọn tab **Học sinh** và nhập mã 6 k
 
 ## Sao lưu dữ liệu
 
-Toàn bộ dữ liệu nằm trong file `public_html/data/app.sqlite`. Định kỳ tải file này về qua File Manager để sao lưu.
+Toàn bộ dữ liệu nằm trong file `public_html/data/app.sqlite`, file học liệu tải lên nằm trong `public_html/uploads/`. Định kỳ tải hai mục này về qua File Manager để sao lưu.
 File này được `.htaccess` chặn tải trực tiếp từ web.
 
 ## (Tùy chọn) Dùng MySQL thay cho SQLite
@@ -60,5 +60,6 @@ File này được `.htaccess` chặn tải trực tiếp từ web.
 ## Gặp lỗi?
 
 - *“Máy chủ không phản hồi đúng”*: kiểm tra phiên bản PHP (cần 8.1+) ở Bước 1.
+- *Không tải được file lớn*: hPanel → Advanced → PHP Configuration → PHP options, tăng `upload_max_filesize` và `post_max_size` (VD 64M). App giới hạn tối đa 50 MB/file.
 - *Lỗi cơ sở dữ liệu*: đảm bảo thư mục `data` có quyền ghi (File Manager → chuột phải `data` → Permissions → 755).
 - Quên mật khẩu / PIN quản trị: nhờ một quản trị viên khác đặt lại trong mục Tài khoản. (Nên tạo ít nhất 2 tài khoản quản trị.)
