@@ -723,7 +723,7 @@ function importQuizModal(cat, preset = {}, after) {
   if (!cat.topics.length) return toast('Hãy tạo môn và chủ đề trước (nút “Môn & chủ đề”)', true);
   let items = null;
   const bg = modal('Nhập đề trắc nghiệm từ file Word', `
-    <div class="notice" style="margin:0">Soạn đề theo <b>file mẫu</b>: mỗi câu bắt đầu bằng “Câu 1.”; <b>gạch chân</b> phương án đúng (phần I) và các ý đúng (phần II); phần trả lời ngắn ghi dòng “Đáp án: …”.
+    <div class="notice" style="margin:0">Soạn đề theo <b>file mẫu</b>: mỗi câu bắt đầu bằng “Câu 1.”; <b>gạch chân</b> phương án đúng (phần I) và các ý đúng (phần II); phần trả lời ngắn ghi dòng “Đáp án: …”. Môn không có trả lời ngắn (GDKT&amp;PL, Lịch sử…) chỉ cần phần I và II.
       <a href="assets/mau-de-trac-nghiem.docx" download>${ic('download')} Tải file mẫu (.docx)</a></div>
     <div class="two"><label class="field">Lưu vào chủ đề${topicSelect(cat, preset.topic_id)}</label>
       <label class="field">Mức độ cho các câu<select class="input" name="level">${levelOptions(preset.level || 'tat-ca', { all: true })}</select></label></div>
