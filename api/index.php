@@ -137,6 +137,19 @@ try {
         // nội dung là mật khẩu mới. App đặt lại cho tài khoản quản trị đầu tiên rồi xóa file.
         $resetFile = __DIR__ . '/../data/dat-lai-mat-khau.txt';
         $resetFor = null;
+        // Cách 2: file data/dat-lai-mat-khau.hash chứa sẵn mã băm mật khẩu (đẩy qua Git). Chỉ áp dụng một lần cho mỗi mã băm.
+        $hashFile = __DIR__ . '/../data/dat-lai-mat-khau.hash';
+        if (!$needSetup && is_file($hashFile)) {
+            $hash = trim((string)file_get_contents($hashFile));
+            $applied = val("SELECT v FROM meta WHERE k = 'reset_hash'");
+            $admin = row("SELECT id, username FROM users WHERE role = 'admin' ORDER BY id LIMIT 1");
+            if ($admin && str_starts_with($hash, '$2y$') && $applied !== $hash) {
+                q('UPDATE users SET pin_hash = ? WHERE id = ?', [$hash, $admin['id']]);
+                q("DELETE FROM meta WHERE k = 'reset_hash'");
+                q("INSERT INTO meta (k, v) VALUES ('reset_hash', ?)", [$hash]);
+                $resetFor = $admin['username'];
+            }
+        }
         if (!$needSetup && is_file($resetFile)) {
             $newPin = trim((string)file_get_contents($resetFile));
             $admin = row("SELECT id, username FROM users WHERE role = 'admin' ORDER BY id LIMIT 1");
