@@ -137,7 +137,7 @@ try {
         $name = str_in($in, 'name', 100);
         $username = strtolower(str_in($in, 'username', 60));
         $pin = (string)($in['pin'] ?? '');
-        if (!preg_match('/^\d{4,8}$/', $pin)) fail('PIN gồm 4–8 chữ số');
+        if (mb_strlen($pin) < 4 || mb_strlen($pin) > 64) fail('Mật khẩu / mã PIN cần từ 4 đến 64 ký tự');
         $uid = insert(db(), 'users', ['name' => $name, 'username' => $username, 'pin_hash' => password_hash($pin, PASSWORD_DEFAULT), 'role' => 'admin', 'created_at' => now()]);
         if (!empty($in['sample'])) seed_sample(db(), $uid);
         session_regenerate_id(true);
@@ -169,7 +169,7 @@ try {
         $full = row('SELECT * FROM users WHERE id = ?', [$u['id']]);
         if (!password_verify((string)($in['old'] ?? ''), $full['pin_hash'])) fail('PIN hiện tại không đúng');
         $pin = (string)($in['pin'] ?? '');
-        if (!preg_match('/^\d{4,8}$/', $pin)) fail('PIN mới gồm 4–8 chữ số');
+        if (mb_strlen($pin) < 4 || mb_strlen($pin) > 64) fail('Mật khẩu / mã PIN mới cần từ 4 đến 64 ký tự');
         q('UPDATE users SET pin_hash = ? WHERE id = ?', [password_hash($pin, PASSWORD_DEFAULT), $u['id']]);
         out(['ok' => true]);
 
@@ -181,7 +181,7 @@ try {
     case 'user_save':
         require_admin();
         $pin = (string)($in['pin'] ?? '');
-        if (!preg_match('/^\d{4,8}$/', $pin)) fail('PIN gồm 4–8 chữ số');
+        if (mb_strlen($pin) < 4 || mb_strlen($pin) > 64) fail('Mật khẩu / mã PIN cần từ 4 đến 64 ký tự');
         $username = strtolower(str_in($in, 'username', 60));
         if (val('SELECT 1 FROM users WHERE username = ?', [$username])) fail('Tên đăng nhập đã tồn tại');
         $role = ($in['role'] ?? '') === 'admin' ? 'admin' : 'teacher';
@@ -191,7 +191,7 @@ try {
     case 'user_reset_pin':
         require_admin();
         $pin = (string)($in['pin'] ?? '');
-        if (!preg_match('/^\d{4,8}$/', $pin)) fail('PIN gồm 4–8 chữ số');
+        if (mb_strlen($pin) < 4 || mb_strlen($pin) > 64) fail('Mật khẩu / mã PIN cần từ 4 đến 64 ký tự');
         q('UPDATE users SET pin_hash = ? WHERE id = ?', [password_hash($pin, PASSWORD_DEFAULT), int_in($in, 'id')]);
         out(['ok' => true]);
 

@@ -61,4 +61,4 @@ File này được `.htaccess` chặn tải trực tiếp từ web.
 
 - *“Máy chủ không phản hồi đúng”*: kiểm tra phiên bản PHP (cần 8.1+) ở Bước 1.
 - *Lỗi cơ sở dữ liệu*: đảm bảo thư mục `data` có quyền ghi (File Manager → chuột phải `data` → Permissions → 755).
-- Quên PIN quản trị: xóa file `data/app.sqlite` sẽ mất toàn bộ dữ liệu; thay vào đó nhờ một quản trị viên khác đặt lại PIN trong mục Tài khoản.
+- Quên mật khẩu / PIN quản trị: nhờ một quản trị viên khác đặt lại trong mục Tài khoản. (Nên tạo ít nhất 2 tài khoản quản trị.)

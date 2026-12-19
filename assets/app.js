@@ -77,6 +77,9 @@ const P = {
   logout: '<path d="M15 4h4v16h-4"/><path d="M10 8l-4 4 4 4M6 12h10"/>',
   eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   refresh: '<path d="M20 11a8 8 0 0 0-14.6-4.5L4 8"/><path d="M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.6 4.5L20 16"/><path d="M20 20v-4h-4"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c.8-4.2 4-6.5 8-6.5s7.2 2.3 8 6.5"/>',
+  lock: '<rect x="5" y="10" width="14" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><path d="M12 14.5v2.5"/>',
+  headset: '<path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="3" y="13" width="4" height="6" rx="1.5"/><rect x="17" y="13" width="4" height="6" rx="1.5"/><path d="M19 19c0 1.5-2 2.5-5 2.5"/>',
   print: '<path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/>',
 };
 const ic = (n, cls = '') => `<svg class="icon ${cls}" viewBox="0 0 24 24">${P[n]}</svg>`;
@@ -175,20 +178,51 @@ async function route() {
 }
 
 // ---------------------------------------------------------------- màn hình thiết lập & đăng nhập
-function authFrame(inner) {
-  app.innerHTML = `<div class="auth"><div class="auth-side">${BRAND}<div><h2>Kho học liệu số, giao bài và theo dõi tiến độ theo năng lực từng học sinh.</h2>
-    <p>Giáo viên đưa học liệu, câu hỏi vào kho; giao bài theo 4 mức Nền tảng, Củng cố, Vận dụng, Mở rộng; học sinh làm bài và hệ thống tự chấm.</p></div>
-    <div class="side-wave" style="margin:0 -56px -56px">${WAVE}</div></div><div class="auth-main"><div class="auth-box">${inner}</div></div></div>`;
+const AUTH_ART = `<svg class="auth-art" viewBox="0 0 520 330" fill="none">
+  <defs>
+    <linearGradient id="cA" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4a7f99"/><stop offset="1" stop-color="#2e5f78"/></linearGradient>
+    <linearGradient id="cB" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#cfe6ee"/><stop offset="1" stop-color="#8fb9c9"/></linearGradient>
+    <linearGradient id="cC" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#dcebf0"/></linearGradient>
+    <radialGradient id="glow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#2bb39a" stop-opacity=".55"/><stop offset="1" stop-color="#2bb39a" stop-opacity="0"/></radialGradient>
+  </defs>
+  <ellipse cx="250" cy="200" rx="215" ry="62" stroke="#a9cbd8" stroke-width="2" stroke-dasharray="6 7" opacity=".8"/>
+  <circle cx="72" cy="175" r="6" fill="#2bd4b0"/><circle cx="453" cy="160" r="7" fill="#f5c04f"/><circle cx="365" cy="245" r="6" fill="#2bd4b0"/>
+  <g transform="rotate(5 380 90)"><rect x="285" y="20" width="200" height="130" rx="14" fill="url(#cA)" opacity=".9"/>
+    <rect x="440" y="60" width="10" height="28" rx="2" fill="#bfe0ea"/><rect x="456" y="48" width="10" height="40" rx="2" fill="#bfe0ea"/><rect x="424" y="72" width="10" height="16" rx="2" fill="#bfe0ea"/>
+    <rect x="305" y="105" width="120" height="8" rx="4" fill="#6f9fb4"/><rect x="305" y="122" width="90" height="8" rx="4" fill="#6f9fb4"/></g>
+  <g transform="rotate(4 330 140)"><rect x="235" y="70" width="190" height="125" rx="14" fill="url(#cB)"/>
+    <circle cx="270" cy="105" r="16" fill="#2bb39a" opacity=".85"/><path d="m262 105 6 6 11-12" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="298" y="96" width="100" height="7" rx="3.5" fill="#fff" opacity=".85"/><rect x="298" y="110" width="70" height="7" rx="3.5" fill="#fff" opacity=".7"/>
+    <rect x="255" y="140" width="150" height="7" rx="3.5" fill="#fff" opacity=".6"/><rect x="255" y="155" width="120" height="7" rx="3.5" fill="#fff" opacity=".5"/></g>
+  <g transform="rotate(4 230 200)"><rect x="125" y="120" width="225" height="150" rx="16" fill="url(#cC)"/>
+    <rect x="145" y="140" width="90" height="62" rx="9" fill="#2bb39a"/><circle cx="190" cy="171" r="17" fill="#fff"/><path d="m185 162 14 9-14 9z" fill="#2bb39a"/>
+    <rect x="248" y="146" width="82" height="7" rx="3.5" fill="#9fc3cf"/><rect x="248" y="161" width="72" height="7" rx="3.5" fill="#b8d4dd"/><rect x="248" y="176" width="78" height="7" rx="3.5" fill="#b8d4dd"/><rect x="248" y="191" width="60" height="7" rx="3.5" fill="#b8d4dd"/>
+    <rect x="145" y="220" width="185" height="7" rx="3.5" fill="#c6dce4"/><rect x="145" y="236" width="150" height="7" rx="3.5" fill="#d3e5eb"/></g>
+  <ellipse cx="235" cy="300" rx="120" ry="22" fill="url(#glow)"/>
+  <path d="M160 252c30-10 55-6 78 10v52c-23-16-48-20-78-10z M316 252c-30-10-55-6-78 10v52c23-16 48-20 78-10z" fill="#1b3f5a" stroke="#fff" stroke-width="6" stroke-linejoin="round"/>
+</svg>`;
+
+function authFrame(inner, below = '') {
+  app.innerHTML = `<div class="auth"><div class="auth-side">
+    <a class="auth-brand" href="#/">${LOGO}<span class="auth-brand-sep"></span><span class="auth-brand-name">NGÂN HÀNG<br>HỌC LIỆU SỐ <span class="badge-thpt">THPT</span></span></a>
+    <div class="auth-copy"><h2>Học đúng mức độ.<br><span>Tiến bộ mỗi ngày.</span></h2>
+      <svg class="swoosh" viewBox="0 0 230 24"><path d="M4 18C70 4 150 2 226 14" stroke="#f5c04f" stroke-width="5" stroke-linecap="round" fill="none"/></svg>
+      <p>Kho học liệu phân tầng, giao bài linh hoạt<br>và theo dõi tiến độ học tập.</p></div>
+    ${AUTH_ART}
+    <svg class="auth-wave" viewBox="0 0 760 140" preserveAspectRatio="none"><path d="M0 70C140 20 260 110 420 80S650 10 760 30V140H0z" fill="#2a6a7c" opacity=".55"/><path d="M0 100C160 60 300 130 470 100S680 60 760 70V140H0z" fill="url(#wv)"/>
+      <defs><linearGradient id="wv" x1="0" x2="1"><stop offset="0" stop-color="#1f9a84"/><stop offset="1" stop-color="#3cc4ad"/></linearGradient></defs></svg>
+  </div><div class="auth-main"><div class="auth-box">${inner}${below}</div></div></div>`;
 }
 
 function renderSetup() {
-  authFrame(`<h1>Thiết lập lần đầu</h1><p class="muted" style="margin:0">Tạo tài khoản quản trị cho thầy cô. Sau này có thể thêm tài khoản giáo viên khác trong mục Tài khoản.</p>
+  authFrame(`<div class="login-card"><div class="login-ico">${ic('key')}</div><h1>Thiết lập lần đầu</h1>
+    <p class="muted" style="margin:-8px 0 0">Tạo tài khoản quản trị. Sau này có thể thêm tài khoản giáo viên khác trong mục Tài khoản.</p>
     <form id="f" style="display:grid;gap:14px">
-      <label class="field">Họ tên hiển thị<input class="input" name="name" required placeholder="VD: Cô Phương"></label>
-      <label class="field">Tên đăng nhập<input class="input" name="username" required autocomplete="username" placeholder="VD: phuong"></label>
-      <label class="field">Mã PIN (4–8 chữ số)<input class="input" name="pin" required inputmode="numeric" pattern="\\d{4,8}" type="password" autocomplete="new-password"></label>
+      <label class="field">Họ tên hiển thị<div class="with-icon">${ic('user')}<input class="input" name="name" required placeholder="VD: Cô Phương"></div></label>
+      <label class="field">Tên đăng nhập<div class="with-icon">${ic('users')}<input class="input" name="username" required autocomplete="username" placeholder="VD: phuong"></div></label>
+      <label class="field">Mật khẩu / Mã PIN<div class="with-icon">${ic('lock')}<input class="input" name="pin" required minlength="4" type="password" autocomplete="new-password" placeholder="Ít nhất 4 ký tự"></div></label>
       <label class="check"><input type="checkbox" name="sample" checked> Tạo dữ liệu mẫu (lớp 10A1, 36 học sinh, học liệu và câu hỏi) để xem thử. Có thể xóa bằng một nút.</label>
-      <button class="btn lg">Bắt đầu</button></form>`);
+      <button class="btn lg">Bắt đầu</button></form></div>`);
   $('#f').addEventListener('submit', guard(async (e) => {
     e.preventDefault();
     const d = formObj(new FormData(e.target));
@@ -199,21 +233,31 @@ function renderSetup() {
 }
 
 function renderLogin(tab = 'gv') {
-  authFrame(`<div class="login-card"><div class="login-ico">${ic(tab === 'gv' ? 'key' : 'cap')}</div>
-    <h1>Đăng nhập</h1><p class="muted" style="margin:-8px 0 0">${tab === 'gv' ? 'Dành cho giáo viên và quản trị viên' : 'Dành cho học sinh: nhập mã thầy cô đã phát'}</p>
-    <div class="tabs"><button type="button" data-tab="gv" class="${tab === 'gv' ? 'on' : ''}">${ic('users')} Giáo viên</button><button type="button" data-tab="hs" class="${tab === 'hs' ? 'on' : ''}">${ic('cap')} Học sinh</button></div>
-    ${tab === 'gv' ? `<form id="f" style="display:grid;gap:14px">
-      <label class="field">Tên đăng nhập<div class="with-icon">${ic('users')}<input class="input" name="username" required autocomplete="username" placeholder="VD: phuong"></div></label>
-      <label class="field">Mã PIN<div class="with-icon">${ic('key')}<input class="input" name="pin" type="password" inputmode="numeric" required autocomplete="current-password" placeholder="4–8 chữ số">
-        <button type="button" class="eye" id="show-pin" title="Hiện / ẩn PIN">${ic('eye')}</button></div></label>
-      <button class="btn lg">Đăng nhập</button>
-      <p class="muted small" style="margin:0;text-align:center">Quên PIN? Nhờ quản trị viên đặt lại trong mục Tài khoản.</p></form>`
-    : `<form id="f" style="display:grid;gap:14px">
-      <label class="field">Mã học sinh<input class="input code-input" name="code" required autocomplete="off" maxlength="12" placeholder="VD: 7WQYA6"></label>
-      <button class="btn lg">Vào học</button>
-      <p class="muted small" style="margin:0;text-align:center">Mỗi em có một mã riêng gồm 6 ký tự, không phân biệt chữ hoa, chữ thường.</p></form>`}</div>`);
+  authFrame(`<div class="login-card"><div class="login-ico">${ic('key')}</div>
+    <h1 class="login-title">Đăng nhập</h1><p class="login-sub">Chọn đúng vai trò để tiếp tục</p>
+    <div class="role-tabs"><button type="button" data-tab="gv" class="${tab === 'gv' ? 'on' : ''}">${ic('users')} Giáo viên</button><button type="button" data-tab="hs" class="${tab === 'hs' ? 'on' : ''}">${ic('cap')} Học sinh</button></div>
+    ${tab === 'gv' ? `<form id="f" style="display:grid;gap:16px">
+      <label class="field">Tên đăng nhập<div class="with-icon">${ic('user')}<input class="input" name="username" required autocomplete="username" placeholder="Nhập tên đăng nhập"></div></label>
+      <label class="field">Mật khẩu / Mã PIN<div class="with-icon">${ic('lock')}<input class="input" name="pin" type="password" required autocomplete="current-password" placeholder="Nhập mật khẩu hoặc mã PIN">
+        <button type="button" class="eye" id="show-pin" title="Hiện / ẩn">${ic('eye')}</button></div></label>
+      <button class="btn lg login-btn">Đăng nhập</button>
+      <button type="button" class="linkbtn forgot" id="forgot">Quên mật khẩu hoặc mã PIN?</button></form>`
+    : `<form id="f" style="display:grid;gap:16px">
+      <label class="field">Mã học sinh<div class="with-icon">${ic('key')}<input class="input code-input" name="code" required autocomplete="off" maxlength="12" placeholder="Nhập mã 6 ký tự"></div></label>
+      <button class="btn lg login-btn">Vào học</button>
+      <button type="button" class="linkbtn forgot" id="forgot">Quên mã học sinh?</button></form>`}</div>`,
+  `<button type="button" class="help-link" id="help">${ic('headset')} Hỗ trợ đăng nhập</button>`);
   $$('[data-tab]').forEach((b) => b.addEventListener('click', () => renderLogin(b.dataset.tab)));
   $('#show-pin')?.addEventListener('click', () => { const i = $('input[name=pin]'); i.type = i.type === 'password' ? 'text' : 'password'; });
+  $('#forgot').addEventListener('click', () => modal(tab === 'gv' ? 'Quên mật khẩu hoặc mã PIN' : 'Quên mã học sinh',
+    tab === 'gv' ? '<p style="margin:0">Vì lý do bảo mật, mật khẩu không gửi qua email. Hãy nhờ <b>quản trị viên</b> của trường vào mục <b>Tài khoản</b> và bấm <b>Đặt lại PIN</b> cho bạn, sau đó đăng nhập và đổi lại mật khẩu riêng.</p>'
+      : '<p style="margin:0">Hãy hỏi thầy cô chủ nhiệm hoặc giáo viên bộ môn. Thầy cô xem và in lại mã của em ở trang <b>Học sinh</b>, hoặc cấp mã mới nếu cần.</p>',
+    { noFooter: true }));
+  $('#help').addEventListener('click', () => modal('Hỗ trợ đăng nhập', `<ul style="margin:0;padding-left:20px;display:grid;gap:8px">
+    <li><b>Giáo viên</b>: chọn tab Giáo viên, nhập tên đăng nhập và mật khẩu / mã PIN do quản trị viên cấp.</li>
+    <li><b>Học sinh</b>: chọn tab Học sinh, nhập mã 6 ký tự thầy cô phát (không phân biệt chữ hoa, chữ thường).</li>
+    <li>Báo “Sai tên đăng nhập hoặc PIN”: kiểm tra phím Caps Lock và bộ gõ tiếng Việt (tắt Unikey khi gõ mật khẩu).</li>
+    <li>Vẫn không vào được: liên hệ quản trị viên của trường.</li></ul>`, { noFooter: true }));
   $('#f input').focus();
   $('#f').addEventListener('submit', guard(async (e) => {
     e.preventDefault();
@@ -268,8 +312,8 @@ const shellActions = guard(async (e) => {
 app.addEventListener('click', shellActions);
 
 function pinModal() {
-  modal('Đổi mã PIN', `<label class="field">PIN hiện tại<input class="input" type="password" name="old" required inputmode="numeric"></label>
-    <label class="field">PIN mới (4–8 chữ số)<input class="input" type="password" name="pin" required inputmode="numeric" pattern="\\d{4,8}"></label>`,
+  modal('Đổi mật khẩu / PIN', `<label class="field">Mật khẩu / PIN hiện tại<input class="input" type="password" name="old" required></label>
+    <label class="field">Mật khẩu / PIN mới (ít nhất 4 ký tự)<input class="input" type="password" name="pin" required minlength="4"></label>`,
   { onOk: async (fd) => { await api('change_pin', formObj(fd)); toast('Đã đổi PIN'); } });
 }
 
@@ -617,11 +661,11 @@ async function pageAccount(el) {
     if (e.target.closest('[data-act=pin]')) return pinModal();
     if (e.target.closest('#add-u')) return modal('Thêm giáo viên', `<label class="field">Họ tên<input class="input" name="name" required></label>
       <label class="field">Tên đăng nhập<input class="input" name="username" required></label>
-      <label class="field">PIN ban đầu (4–8 chữ số)<input class="input" name="pin" required inputmode="numeric" pattern="\\d{4,8}"></label>
+      <label class="field">Mật khẩu / PIN ban đầu (ít nhất 4 ký tự)<input class="input" name="pin" required minlength="4"></label>
       <label class="field">Vai trò<select class="input" name="role"><option value="teacher">Giáo viên</option><option value="admin">Quản trị</option></select></label>`,
       { onOk: async (fd) => { await api('user_save', formObj(fd)); pageAccount(el); } });
     const r = e.target.closest('[data-r]');
-    if (r) return modal('Đặt lại PIN', `<label class="field">PIN mới (4–8 chữ số)<input class="input" name="pin" required inputmode="numeric" pattern="\\d{4,8}"></label>`,
+    if (r) return modal('Đặt lại PIN', `<label class="field">Mật khẩu / PIN mới (ít nhất 4 ký tự)<input class="input" name="pin" required minlength="4"></label>`,
       { onOk: async (fd) => { await api('user_reset_pin', { id: r.dataset.r, pin: fd.get('pin') }); toast('Đã đặt lại PIN'); } });
     const d = e.target.closest('[data-d]');
     if (d && await confirmBox('Xóa tài khoản giáo viên này? Các lớp của họ sẽ chuyển sang bạn.')) { await api('user_delete', { id: d.dataset.d }); pageAccount(el); }
