@@ -168,6 +168,7 @@ async function boot() {
     app.innerHTML = `<div class="stu-main"><div class="card"><h2>Không kết nối được máy chủ</h2><p class="muted">${esc(e.message)}</p></div></div>`;
     return;
   }
+  if (state.boot.resetFor) setTimeout(() => modal('Đã đặt lại mật khẩu', `<p style="margin:0">Mật khẩu của tài khoản quản trị <b>${esc(state.boot.resetFor)}</b> đã được đổi thành nội dung trong file bạn tạo. File đó đã tự xóa.</p><p style="margin:0">Hãy đăng nhập với tên <b>${esc(state.boot.resetFor)}</b> và mật khẩu mới.</p>`, { noFooter: true }), 300);
   state.user = state.boot.user;
   state.student = state.boot.student;
   if (state.user) await loadClasses();

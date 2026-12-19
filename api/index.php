@@ -133,9 +133,21 @@ try {
     // ---------------- Phiên đăng nhập ----------------
     case 'state':
         $needSetup = (int)val('SELECT COUNT(*) FROM users') === 0;
+        // Quên mật khẩu quản trị: tạo file data/dat-lai-mat-khau.txt (qua File Manager của hosting),
+        // nội dung là mật khẩu mới. App đặt lại cho tài khoản quản trị đầu tiên rồi xóa file.
+        $resetFile = __DIR__ . '/../data/dat-lai-mat-khau.txt';
+        $resetFor = null;
+        if (!$needSetup && is_file($resetFile)) {
+            $newPin = trim((string)file_get_contents($resetFile));
+            $admin = row("SELECT id, username FROM users WHERE role = 'admin' ORDER BY id LIMIT 1");
+            if ($admin && mb_strlen($newPin) >= 4 && mb_strlen($newPin) <= 64 && @unlink($resetFile)) {
+                q('UPDATE users SET pin_hash = ? WHERE id = ?', [password_hash($newPin, PASSWORD_DEFAULT), $admin['id']]);
+                $resetFor = $admin['username'];
+            }
+        }
         $student = null;
         if (!empty($_SESSION['sid'])) $student = row('SELECT s.id, s.name, s.code, c.name AS class_name FROM students s JOIN classes c ON c.id = s.class_id WHERE s.id = ?', [$_SESSION['sid']]);
-        out(['setup' => $needSetup, 'user' => me(), 'student' => $student, 'hasSample' => (int)val('SELECT COUNT(*) FROM subjects WHERE is_sample = 1') + (int)val('SELECT COUNT(*) FROM classes WHERE is_sample = 1') > 0]);
+        out(['setup' => $needSetup, 'resetFor' => $resetFor, 'user' => me(), 'student' => $student, 'hasSample' => (int)val('SELECT COUNT(*) FROM subjects WHERE is_sample = 1') + (int)val('SELECT COUNT(*) FROM classes WHERE is_sample = 1') > 0]);
 
     case 'setup':
         if ((int)val('SELECT COUNT(*) FROM users') > 0) fail('App đã được thiết lập');

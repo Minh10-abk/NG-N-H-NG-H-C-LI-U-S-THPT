@@ -62,4 +62,4 @@ File này được `.htaccess` chặn tải trực tiếp từ web.
 - *“Máy chủ không phản hồi đúng”*: kiểm tra phiên bản PHP (cần 8.1+) ở Bước 1.
 - *Không tải được file lớn*: hPanel → Advanced → PHP Configuration → PHP options, tăng `upload_max_filesize` và `post_max_size` (VD 64M). App giới hạn tối đa 50 MB/file.
 - *Lỗi cơ sở dữ liệu*: đảm bảo thư mục `data` có quyền ghi (File Manager → chuột phải `data` → Permissions → 755).
-- Quên mật khẩu / PIN quản trị: nhờ một quản trị viên khác đặt lại trong mục Tài khoản. (Nên tạo ít nhất 2 tài khoản quản trị.)
+- Quên mật khẩu quản trị: hPanel → File Manager → `public_html/data` → tạo file mới tên `dat-lai-mat-khau.txt`, nội dung là mật khẩu mới (ít nhất 4 ký tự), lưu lại. Mở trang web: app đặt lại mật khẩu cho tài khoản quản trị đầu tiên, hiện tên đăng nhập và tự xóa file. Dữ liệu không bị mất.
